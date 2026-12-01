@@ -1,0 +1,31 @@
+# workspace.conf: copy to workspace.conf and edit. The copy is tracked by design (guardrail values only).
+# Never put secrets, tokens or private hostnames here. Plain KEY=VALUE, never sourced.
+# Precedence per key: environment variable (if set, even empty) > this file > built-in default.
+# Unknown keys warn and are ignored. Invalid values, from the file or the environment, exit 2.
+# Only whole-line comments: a line starting with # is a comment. Inline comments are not supported;
+# text after # on a value line is part of the value (CHANGELOG_TZ=UTC # x exits 2).
+
+# Owner scope for scripts/src-status.sh: only GitHub remotes under this owner are queried.
+# Empty = no scope (every GitHub remote is queried).
+WORKSPACE_OWNER=
+
+# Hosts where push and PR are allowed but merge is manual (comma list; empty = none). Read by hooks later.
+HUMAN_MERGE_REMOTES=
+
+# Hosts where push, PR and merge may be automated (comma list). Read by hooks later.
+AUTONOMOUS_MERGE_REMOTES=github.com
+
+# Comma-separated terms to scan for with `make check-deny`, run on demand. It searches tracked text
+# files only (binary files skipped), never workspace.conf or workspace.conf.example, trims whitespace
+# around each term, and matches literally and case-insensitively. Empty = no check.
+DENY_STRINGS=
+
+# Text appended to PR descriptions as a reviewer note. Plain text, at most 200 characters.
+REQUIRED_REVIEWER_NOTE=Review before merge.
+
+# IANA timezone used for CalVer day boundaries in CHANGELOG.md (scripts/changelog.sh).
+CHANGELOG_TZ=America/New_York
+
+# Branch name the scripts treat as the default branch. Parsed and validated; no output
+# depends on it yet (see docs/ORCHESTRATION.md).
+DEFAULT_BRANCH=main

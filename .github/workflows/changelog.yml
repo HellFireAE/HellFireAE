@@ -1,0 +1,53 @@
+name: changelog
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: changelog
+  cancel-in-progress: false
+
+jobs:
+  changelog:
+    # Pushes made with GITHUB_TOKEN do not start workflows, so the bot's own
+    # "chore: Update changelog" commit cannot re-trigger this job. The actor
+    # guard is a second line of defence. The ref guard stops a workflow_dispatch
+    # run from another branch from doing anything: the job only runs on main.
+    if: github.actor != 'github-actions[bot]' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      # actions/checkout v4.4.0 (latest v4 release; resolved via gh api repos/actions/checkout/git/ref/tags/v4.4.0)
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          # Explicit ref: the checkout is main even if the trigger ref were not.
+          ref: main
+          fetch-depth: 0
+          persist-credentials: true
+
+      - name: Regenerate CHANGELOG.md
+        run: scripts/changelog.sh
+
+      - name: Commit and push if changed
+        run: |
+          # git status (not git diff) so a newly created, untracked CHANGELOG.md counts as changed.
+          if [ -z "$(git status --porcelain -- CHANGELOG.md)" ]; then
+            echo "CHANGELOG.md is unchanged"
+            exit 0
+          fi
+          # Refuse to push unless HEAD is the main branch itself.
+          if [ "$(git symbolic-ref --short -q HEAD)" != main ]; then
+            echo "Checked-out HEAD is not main; refusing to push." >&2
+            exit 1
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add CHANGELOG.md
+          git commit -m "chore: Update changelog"
+          # Plain push, no force. Target is named explicitly.
+          git push origin HEAD:main

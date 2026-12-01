@@ -1,4 +1,4 @@
-.PHONY: help install update apt github pwsh php composer nvm node bun claude npm-globals omc sandbox-runtime claude-plugins docker lucid link sync-memory ssh go rust csharp java python lua lsp-servers claude-lsp-plugins caveman source-code-pro
+.PHONY: help install update apt github pwsh php composer nvm node bun claude npm-globals omc sandbox-runtime claude-plugins docker lucid link sync-memory ssh go rust csharp java python lua lsp-servers claude-lsp-plugins caveman source-code-pro status changelog changelog-check check-deny
 
 SHELL := /bin/bash
 NVM_DIR := $(HOME)/.nvm
@@ -51,6 +51,12 @@ help:
 	@echo "  composer          PHP Composer"
 	@echo "  link              Symlink dotfiles via stow"
 	@echo "  sync-memory       Snapshot live .omc/project-memory.json back into config/omc/"
+	@echo ""
+	@echo "Repo tooling"
+	@echo "  status            Status table of submodules under src/ declared in .gitmodules (writes nothing)"
+	@echo "  changelog         Regenerate CHANGELOG.md from git history (CalVer days)"
+	@echo "  changelog-check   Non-zero exit if CHANGELOG.md is out of date"
+	@echo "  check-deny        Fail if a tracked text file contains a DENY_STRINGS term (workspace.conf; skips workspace.conf and workspace.conf.example; git grep -I, trimmed terms)"
 
 install: apt nvm node claude npm-globals claude-plugins docker link
 
@@ -397,3 +403,16 @@ sync-memory:
 	cp "$(CURDIR)/.omc/project-memory.json" "$(CURDIR)/config/omc/project-memory.json"
 	@echo "config/omc/project-memory.json updated from live .omc/project-memory.json"
 	@echo "For commit signing, enable the SSH agent in the 1Password app (Settings -> Developer)."
+
+# -- Repo tooling (see docs/ORCHESTRATION.md) -----------------------------------
+status:
+	@scripts/src-status.sh
+
+changelog:
+	scripts/changelog.sh
+
+changelog-check:
+	scripts/changelog.sh --check
+
+check-deny:
+	@scripts/check-deny.sh
