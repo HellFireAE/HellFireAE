@@ -255,3 +255,212 @@ Stopped chat
 Stopped embed
 $LASTEXITCODE=0
 Listener count: 1
+
+=== Diagnosis: redirected Start-Process -Wait ===
+Start-Process powershell.exe -ArgumentList @('-NoProfile','-ExecutionPolicy','Bypass','-File',<start-llama.ps1>) -WindowStyle Hidden -RedirectStandardOutput <file> -RedirectStandardError <file> -Wait -PassThru
+Wait remained blocked after PASS chat and PASS embed; diagnostic wrapper stopped.
+=== Logs: names and sizes ===
+
+Name                Length
+----                ------
+chat.err.log             0
+chat.out.log             0
+check6.err.log           0
+check6.out.log         375
+diagnosis-1.err.log      0
+diagnosis-1.out.log    363
+embed.err.log            0
+embed.out.log            0
+start.log             2900
+
+
+
+=== First 40 lines: chat.err.log ===
+0.00.161.333 I srv  llama_server: initializing ...
+0.00.161.342 I cmn  common_param: common_params_print_info: verbosity = 3 (adjust with the `-lv N` CLI arg)
+0.00.162.158 W srv  server_setup: security: no API key is set and CORS allows all origins (see https://github.com/ggml-org/llama.cpp/pull/25655)
+0.00.174.093 I srv    load_model: loading model 'C:\Users\Jon\.lmstudio\models\unsloth\gemma-4-12B-it-qat-GGUF\gemma-4-12B-it-qat-UD-Q4_K_XL.gguf'
+0.01.114.804 W load: control-looking token:     50 '<|tool_response>' was not control-type; this is probably a bug in the model. its type will be overridden
+0.01.115.042 W load: control-looking token:    212 '</s>' was not control-type; this is probably a bug in the model. its type will be overridden
+0.01.165.535 W load: '</s>' is a normal token here, removing it from EOG list
+0.05.403.688 I cmn          init: llama threadpool init, n_threads = 14
+0.05.487.211 I srv    load_model: initializing, n_slots = 4, n_ctx_slot = 8192, kv_unified = 'true'
+0.05.495.493 I srv  server_run_i: model loaded
+0.05.497.543 I srv  server_on_li: listening on http://100.90.114.53:8081
+=== First 40 lines: chat.out.log ===
+=== First 40 lines: check6.err.log ===
+=== First 40 lines: check6.out.log ===
+2026-12-07T10:29:30.3943943-05:00 Tailnet IP: 100.90.114.53; llama-server: C:\Users\Jon\AppData\Local\Microsoft\WinGet\Packages\ggml.llamacpp_Microsoft.Winget.Source_8wekyb3d8bbwe\llama-server.exe; SHA256: AF418A9D7AA3330CD7D1E7736A3B529CC981297DB3F240D9F772DD2B305D6908
+2026-12-07T10:29:30.9605856-05:00 ALREADY UP chat
+2026-12-07T10:29:31.1438120-05:00 ALREADY UP embed
+=== First 40 lines: diagnosis-1.err.log ===
+=== First 40 lines: diagnosis-1.out.log ===
+2026-12-07T10:43:39.6674900-05:00 Tailnet IP: 100.90.114.53; llama-server: C:\Users\Jon\AppData\Local\Microsoft\WinGet\Packages\ggml.llamacpp_Microsoft.Winget.Source_8wekyb3d8bbwe\llama-server.exe; SHA256: AF418A9D7AA3330CD7D1E7736A3B529CC981297DB3F240D9F772DD2B305D6908
+2026-12-07T10:43:46.0314608-05:00 PASS chat
+2026-12-07T10:43:51.6349685-05:00 PASS embed
+=== First 40 lines: embed.err.log ===
+0.00.141.505 I srv  llama_server: initializing ...
+0.00.141.526 I cmn  common_param: common_params_print_info: verbosity = 3 (adjust with the `-lv N` CLI arg)
+0.00.141.528 W srv  server_prepa: embeddings enabled with n_batch (2048) > n_ubatch (512)
+0.00.141.530 W srv  server_prepa: setting n_batch = n_ubatch = 512 to avoid assertion failure
+0.00.142.320 W srv  server_setup: security: no API key is set and CORS allows all origins (see https://github.com/ggml-org/llama.cpp/pull/25655)
+0.00.150.730 I srv    load_model: loading model 'C:\Users\Jon\.lmstudio\models\unsloth\embeddinggemma-2-GGUF\embeddinggemma-2-BF16.gguf'
+0.01.000.267 W load: control-looking token:     50 '<|tool_response>' was not control-type; this is probably a bug in the model. its type will be overridden
+0.01.000.315 W load: control-looking token:    212 '</s>' was not control-type; this is probably a bug in the model. its type will be overridden
+0.01.037.828 W load: '</s>' is a normal token here, removing it from EOG list
+0.01.231.962 I cmn          init: llama threadpool init, n_threads = 14
+0.01.231.989 W init: embeddings required but some input tokens were not marked as outputs -> overriding
+0.01.249.695 W srv    load_model: speculative decoding not supported by this context
+0.01.249.698 I srv    load_model: initializing, n_slots = 4, n_ctx_slot = 262144, kv_unified = 'true'
+0.01.251.949 I srv  server_run_i: model loaded
+0.01.253.321 I srv  server_on_li: listening on http://100.90.114.53:8082
+=== First 40 lines: embed.out.log ===
+=== First 40 lines: start.log ===
+2026-12-07T08:36:48.3661743-05:00 Tailnet IP: 100.90.114.53; llama-server: C:\Users\Jon\AppData\Local\Microsoft\WinGet\Packages\ggml.llamacpp_Microsoft.Winget.Source_8wekyb3d8bbwe\llama-server.exe; SHA256: AF418A9D7AA3330CD7D1E7736A3B529CC981297DB3F240D9F772DD2B305D6908
+2026-12-07T08:36:48.7838086-05:00 FAIL: chat: port conflict on 8081
+2026-12-07T08:37:05.4931842-05:00 Tailnet IP: 100.90.114.53; llama-server: C:\Users\Jon\AppData\Local\Microsoft\WinGet\Packages\ggml.llamacpp_Microsoft.Winget.Source_8wekyb3d8bbwe\llama-server.exe; SHA256: AF418A9D7AA3330CD7D1E7736A3B529CC981297DB3F240D9F772DD2B305D6908
+2026-12-07T08:37:05.8267662-05:00 FAIL: chat: port conflict on 8081
+2026-12-07T09:51:02.8935534-05:00 Tailnet IP: 100.90.114.53; llama-server: C:\Users\Jon\AppData\Local\Microsoft\WinGet\Packages\ggml.llamacpp_Microsoft.Winget.Source_8wekyb3d8bbwe\llama-server.exe; SHA256: AF418A9D7AA3330CD7D1E7736A3B529CC981297DB3F240D9F772DD2B305D6908
+2026-12-07T09:51:03.6783946-05:00 FAIL: chat: port conflict on 8081
+2026-12-07T09:57:16.4492611-05:00 Tailnet IP: 100.90.114.53; llama-server: C:\Users\Jon\AppData\Local\Microsoft\WinGet\Packages\ggml.llamacpp_Microsoft.Winget.Source_8wekyb3d8bbwe\llama-server.exe; SHA256: AF418A9D7AA3330CD7D1E7736A3B529CC981297DB3F240D9F772DD2B305D6908
+2026-12-07T09:57:27.9364843-05:00 PASS chat
+2026-12-07T09:57:33.6066862-05:00 PASS embed
+2026-12-07T10:29:30.3943943-05:00 Tailnet IP: 100.90.114.53; llama-server: C:\Users\Jon\AppData\Local\Microsoft\WinGet\Packages\ggml.llamacpp_Microsoft.Winget.Source_8wekyb3d8bbwe\llama-server.exe; SHA256: AF418A9D7AA3330CD7D1E7736A3B529CC981297DB3F240D9F772DD2B305D6908
+2026-12-07T10:29:30.9605856-05:00 ALREADY UP chat
+2026-12-07T10:29:31.1438120-05:00 ALREADY UP embed
+2026-12-07T10:29:48.2375867-05:00 Tailnet IP: 100.90.114.53; llama-server: C:\Users\Jon\AppData\Local\Microsoft\WinGet\Packages\ggml.llamacpp_Microsoft.Winget.Source_8wekyb3d8bbwe\llama-server.exe; SHA256: AF418A9D7AA3330CD7D1E7736A3B529CC981297DB3F240D9F772DD2B305D6908
+2026-12-07T10:29:48.7709865-05:00 FAIL: chat: port conflict on 8081
+2026-12-07T10:30:23.6393654-05:00 FAIL: Tailscale readiness timed out.
+2026-12-07T10:30:34.8372362-05:00 Tailnet IP: 100.90.114.53; llama-server: C:\Users\Jon\AppData\Local\Microsoft\WinGet\Packages\ggml.llamacpp_Microsoft.Winget.Source_8wekyb3d8bbwe\llama-server.exe; SHA256: AF418A9D7AA3330CD7D1E7736A3B529CC981297DB3F240D9F772DD2B305D6908
+2026-12-07T10:30:46.1971772-05:00 PASS chat
+2026-12-07T10:30:51.8491826-05:00 PASS embed
+2026-12-07T10:43:39.6674900-05:00 Tailnet IP: 100.90.114.53; llama-server: C:\Users\Jon\AppData\Local\Microsoft\WinGet\Packages\ggml.llamacpp_Microsoft.Winget.Source_8wekyb3d8bbwe\llama-server.exe; SHA256: AF418A9D7AA3330CD7D1E7736A3B529CC981297DB3F240D9F772DD2B305D6908
+2026-12-07T10:43:46.0314608-05:00 PASS chat
+2026-12-07T10:43:51.6349685-05:00 PASS embed
+=== GPU adapter dedicated usage ===
+
+InstanceName                      CookedValue
+------------                      -----------
+luid_0x00000000_0x00009c5a_phys_0  9873809408
+luid_0x00000000_0x0000d195_phys_0           0
+luid_0x00000000_0x0000d1c0_phys_0           0
+
+
+
+=== llama-server GPU process dedicated usage ===
+
+InstanceName                                CookedValue
+------------                                -----------
+pid_20588_luid_0x00000000_0x00009c5a_phys_0  8601128960
+pid_20588_luid_0x00000000_0x0000d1c0_phys_0           0
+pid_21012_luid_0x00000000_0x00009c5a_phys_0   439779328
+pid_21012_luid_0x00000000_0x0000d1c0_phys_0           0
+
+
+
+
+=== Cycle 1 stop ===
+Stopped chat
+Stopped embed
+Stop exit: 0
+=== immediate ===
+Listener count: 0
+
+llama-server process count: 1
+
+   Id StartTime            
+   -- ---------            
+20588 12/7/2026 10:43:40 AM
+
+
+
+PID file count: 0
+=== after 3 seconds ===
+Listener count: 0
+
+llama-server process count: 0
+
+PID file count: 0
+=== after 10 seconds ===
+Listener count: 0
+
+llama-server process count: 0
+
+PID file count: 0
+
+=== Cycle 2 start ===
+Start exit: 
+2026-12-07T10:45:07.7309606-05:00 Tailnet IP: 100.90.114.53; llama-server: C:\Users\Jon\AppData\Local\Microsoft\WinGet\Packages\ggml.llamacpp_Microsoft.Winget.Source_8wekyb3d8bbwe\llama-server.exe; SHA256: AF418A9D7AA3330CD7D1E7736A3B529CC981297DB3F240D9F772DD2B305D6908
+2026-12-07T10:45:14.1285513-05:00 PASS chat
+2026-12-07T10:45:19.8023003-05:00 PASS embed
+
+=== Cycle 2 stop ===
+Stopped chat
+Stopped embed
+Stop exit: 0
+=== immediate ===
+Listener count: 0
+
+llama-server process count: 1
+
+   Id StartTime            
+   -- ---------            
+17820 12/7/2026 10:45:08 AM
+
+
+
+PID file count: 0
+=== after 3 seconds ===
+Listener count: 0
+
+llama-server process count: 0
+
+PID file count: 0
+=== after 10 seconds ===
+Listener count: 0
+
+llama-server process count: 0
+
+PID file count: 0
+
+=== Cycle 3 start ===
+Start exit: 0
+2026-12-07T10:45:51.2529970-05:00 Tailnet IP: 100.90.114.53; llama-server: C:\Users\Jon\AppData\Local\Microsoft\WinGet\Packages\ggml.llamacpp_Microsoft.Winget.Source_8wekyb3d8bbwe\llama-server.exe; SHA256: AF418A9D7AA3330CD7D1E7736A3B529CC981297DB3F240D9F772DD2B305D6908
+2026-12-07T10:45:57.6938970-05:00 PASS chat
+2026-12-07T10:46:03.3365974-05:00 PASS embed
+
+=== Cycle 3 stop ===
+Stopped chat
+Stopped embed
+Stop exit: 0
+=== immediate ===
+Listener count: 2
+
+LocalAddress  LocalPort OwningProcess
+------------  --------- -------------
+100.90.114.53      8082         22904
+100.90.114.53      8081         19768
+
+
+
+llama-server process count: 1
+
+   Id StartTime            
+   -- ---------            
+19768 12/7/2026 10:45:51 AM
+
+
+
+PID file count: 0
+=== after 3 seconds ===
+Listener count: 0
+
+llama-server process count: 0
+
+PID file count: 0
+=== after 10 seconds ===
+Listener count: 0
+
+llama-server process count: 0
+
+PID file count: 0
