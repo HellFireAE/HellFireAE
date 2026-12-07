@@ -161,3 +161,11 @@ Task count: 1
 2026-12-07T09:51:02.8935534-05:00 Tailnet IP: 100.90.114.53; llama-server: C:\Users\Jon\AppData\Local\Microsoft\WinGet\Packages\ggml.llamacpp_Microsoft.Winget.Source_8wekyb3d8bbwe\llama-server.exe; SHA256: AF418A9D7AA3330CD7D1E7736A3B529CC981297DB3F240D9F772DD2B305D6908
 2026-12-07T09:51:03.6783946-05:00 FAIL: chat: port conflict on 8081
 $LASTEXITCODE=1
+
+=== Check 3 retry: start after stopping standalone servers ===
+The two previously launched standalone servers (PIDs 11544 and 15616) were stopped at the user's request.
+The startup log recorded:
+2026-12-07T09:57:16.4492611-05:00 Tailnet IP: 100.90.114.53; llama-server: C:\Users\Jon\AppData\Local\Microsoft\WinGet\Packages\ggml.llamacpp_Microsoft.Winget.Source_8wekyb3d8bbwe\llama-server.exe; SHA256: AF418A9D7AA3330CD7D1E7736A3B529CC981297DB3F240D9F772DD2B305D6908
+2026-12-07T09:57:27.9364843-05:00 PASS chat
+2026-12-07T09:57:33.6066862-05:00 PASS embed
+The output-capturing wrapper remained blocked after the child PowerShell exited; its exit code was not captured. The wrapper was stopped. No subsequent acceptance checks were run.
