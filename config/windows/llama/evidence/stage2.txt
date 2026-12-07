@@ -528,3 +528,23 @@ Immediate listener count: 0
 === Bounded stop parser and analyzer ===
 PSScriptAnalyzer finding count: 0
 Parser error count: 0
+
+=== Check 10 baseline ===
+Time: 2026-12-07T10:50:43.5267741-05:00
+Stop output:
+chat PID file missing; left alone
+embed PID file missing; left alone
+Stop exit: 0
+
+
+LastRunTime    : 12/7/2026 10:30:34 AM
+LastTaskResult : 0
+
+
+
+
+llama-server process count: 0
+
+Listener count: 0
+run directory file count: 0
+Latest interactive logon StartTime: 2026-12-07T06:19:47.0961720-05:00
