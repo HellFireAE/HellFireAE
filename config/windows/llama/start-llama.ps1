@@ -8,29 +8,41 @@ param(
     [string]$EmbedModel = "$env:USERPROFILE\.lmstudio\models\unsloth\embeddinggemma-2-GGUF\embeddinggemma-2-BF16.gguf"
 )
 
+Set-StrictMode -Version 3.0
 $ErrorActionPreference = 'Stop'
-$logDir = Join-Path $PSScriptRoot 'logs'
-$runDir = Join-Path $PSScriptRoot 'run'
+[string]$logDir = Join-Path -Path $PSScriptRoot -ChildPath 'logs'
+[string]$runDir = Join-Path -Path $PSScriptRoot -ChildPath 'run'
 New-Item -ItemType Directory -Path $logDir, $runDir -Force | Out-Null
-$startLog = Join-Path $logDir 'start.log'
-$chatFlags = @('-ngl', '99', '-fa', 'on', '-c', '8192', '--device', 'Vulkan0')
-$embedFlags = @('--embeddings', '-ngl', '99', '--device', 'Vulkan0')
+[string]$startLog = Join-Path -Path $logDir -ChildPath 'start.log'
+[string[]]$chatFlags = @('-ngl', '99', '-fa', 'on', '-c', '8192', '--device', 'Vulkan0')
+[string[]]$embedFlags = @('--embeddings', '-ngl', '99', '--device', 'Vulkan0')
 
-function Write-Log([string]$Message) {
-    $line = '{0} {1}' -f (Get-Date).ToString('o'), $Message
+function Write-Log {
+    [CmdletBinding()]
+    [OutputType([string])]
+    param([string]$Message)
+    [string]$line = '{0} {1}' -f (Get-Date).ToString('o'), $Message
     Add-Content -LiteralPath $startLog -Value $line
     Write-Output $line
 }
-function Test-Health([string]$Ip, [int]$Port) {
+function Test-Health {
+    [CmdletBinding()]
+    [OutputType([bool])]
+    param([string]$Ip, [int]$Port)
     try {
-        $response = Invoke-WebRequest -UseBasicParsing -Proxy $null -Uri "http://${Ip}:${Port}/health" -TimeoutSec 2
+        [object]$response = Invoke-WebRequest -UseBasicParsing -Proxy $null -Uri "http://${Ip}:${Port}/health" -TimeoutSec 2
         return $response.StatusCode -eq 200
     } catch { return $false }
 }
-function Test-Owned([int]$ProcessId, [string]$PidPath) {
+function Test-Owned {
+    [CmdletBinding()]
+    [OutputType([bool])]
+    param([int]$ProcessId, [string]$PidPath)
     try {
-        $record = Get-Content -LiteralPath $PidPath -Raw | ConvertFrom-Json
-        $process = Get-Process -Id $ProcessId -ErrorAction Stop
+        [object]$record = Get-Content -LiteralPath $PidPath -Raw | ConvertFrom-Json
+        if ($null -eq $record -or $null -eq $record.PSObject.Properties['pid'] -or
+            $null -eq $record.PSObject.Properties['start']) { return $false }
+        [System.Diagnostics.Process]$process = Get-Process -Id $ProcessId -ErrorAction Stop
         return ($record.pid -eq $ProcessId -and $process.ProcessName -eq 'llama-server' -and
             $process.StartTime.ToUniversalTime().ToString('o') -eq $record.start)
     } catch { return $false }
@@ -38,90 +50,99 @@ function Test-Owned([int]$ProcessId, [string]$PidPath) {
 
 try {
     if ($PollIntervalSec -lt 1 -or $TailscaleTimeoutSec -lt 0 -or $HealthTimeoutSec -lt 0) { throw 'Invalid timeout or poll interval.' }
-    $tsCommand = Get-Command tailscale -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
-    $tailscale = if ($tsCommand) { $tsCommand.Source } else { Join-Path $env:ProgramFiles 'Tailscale\tailscale.exe' }
+    [System.Management.Automation.CommandInfo]$tsCommand = Get-Command tailscale -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+    [string]$tailscale = if ($tsCommand) { $tsCommand.Source } else { Join-Path -Path $env:ProgramFiles -ChildPath 'Tailscale\tailscale.exe' }
     if (-not (Test-Path -LiteralPath $tailscale -PathType Leaf)) { throw "Tailscale executable missing: $tailscale" }
 
-    $deadline = (Get-Date).AddSeconds($TailscaleTimeoutSec)
-    $ip = $null
+    [datetime]$deadline = (Get-Date).AddSeconds($TailscaleTimeoutSec)
+    [string]$ip = $null
     do {
         try {
             # PS 5.1 turns native stderr into a terminating error under 'Stop'.
-            $previousPreference = $ErrorActionPreference
+            [System.Management.Automation.ActionPreference]$previousPreference = $ErrorActionPreference
+            [object[]]$statusText = @()
+            [int]$statusExit = -1
+            [string]$candidate = $null
+            [int]$ipExit = -1
             $ErrorActionPreference = 'Continue'
             try {
-                $statusText = & $tailscale status --json 2>$null
+                $statusText = @(& $tailscale status --json 2>$null)
                 $statusExit = $LASTEXITCODE
                 $candidate = & $tailscale ip -4 2>$null | Select-Object -First 1
                 $ipExit = $LASTEXITCODE
             } finally { $ErrorActionPreference = $previousPreference }
-            $status = [string]::Join([Environment]::NewLine, @($statusText)) | ConvertFrom-Json
-            $parsed = $null
-            if ($statusExit -eq 0 -and $ipExit -eq 0 -and $status.BackendState -eq 'Running' -and
+            [object]$status = [string]::Join([Environment]::NewLine, @($statusText)) | ConvertFrom-Json
+            [string]$backendState = ''
+            if ($null -ne $status -and $null -ne $status.PSObject.Properties['BackendState']) { $backendState = [string]$status.BackendState }
+            [System.Net.IPAddress]$parsed = $null
+            if ($statusExit -eq 0 -and $ipExit -eq 0 -and $backendState -eq 'Running' -and
                 [System.Net.IPAddress]::TryParse([string]$candidate, [ref]$parsed) -and
                 $parsed.AddressFamily -eq [System.Net.Sockets.AddressFamily]::InterNetwork) {
-                $bytes = $parsed.GetAddressBytes()
+                [byte[]]$bytes = $parsed.GetAddressBytes()
                 if ($bytes[0] -eq 100 -and $bytes[1] -ge 64 -and $bytes[1] -le 127) { $ip = $parsed.ToString(); break }
             }
-        } catch { }
-        $remaining = ($deadline - (Get-Date)).TotalSeconds
+        } catch {
+            # Not ready yet (native call or JSON parse failed): keep polling until the deadline.
+            Write-Verbose "Tailscale not ready: $_"
+        }
+        [double]$remaining = ($deadline - (Get-Date)).TotalSeconds
         if ($remaining -le 0) { break }
         Start-Sleep -Milliseconds ([int][Math]::Min($PollIntervalSec * 1000, [Math]::Ceiling($remaining * 1000)))
     } while ((Get-Date) -le $deadline)
     if (-not $ip) { throw 'Tailscale readiness timed out.' }
 
-    foreach ($model in @($ChatModel, $EmbedModel)) {
+    foreach ([string]$model in @($ChatModel, $EmbedModel)) {
         if (-not (Test-Path -LiteralPath $model -PathType Leaf)) { throw "Missing model: $model" }
     }
-    $serverCommand = Get-Command llama-server -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
-    $server = if ($serverCommand) { $serverCommand.Source } else { Join-Path $env:LOCALAPPDATA 'Microsoft\WinGet\Packages\ggml.llamacpp_Microsoft.Winget.Source_8wekyb3d8bbwe\llama-server.exe' }
+    [System.Management.Automation.CommandInfo]$serverCommand = Get-Command llama-server -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+    [string]$server = if ($serverCommand) { $serverCommand.Source } else { Join-Path -Path $env:LOCALAPPDATA -ChildPath 'Microsoft\WinGet\Packages\ggml.llamacpp_Microsoft.Winget.Source_8wekyb3d8bbwe\llama-server.exe' }
     if (-not (Test-Path -LiteralPath $server -PathType Leaf)) { throw "llama-server executable missing: $server" }
-    $hash = (Get-FileHash -LiteralPath $server -Algorithm SHA256).Hash
+    [string]$hash = (Get-FileHash -LiteralPath $server -Algorithm SHA256).Hash
     Write-Log "Tailnet IP: $ip; llama-server: $server; SHA256: $hash"
 
     if ($ChatPort -eq $EmbedPort) { throw 'Chat and embedding ports must differ.' }
-    $servers = @(
+    [hashtable[]]$servers = @(
         @{ Name = 'chat'; Port = $ChatPort; Model = $ChatModel; Flags = $chatFlags },
         @{ Name = 'embed'; Port = $EmbedPort; Model = $EmbedModel; Flags = $embedFlags }
     )
     # Check both ports before launching either server.
-    foreach ($item in $servers) {
-        $item.PidPath = Join-Path $runDir ($item.Name + '.pid')
-        $listeners = @(Get-NetTCPConnection -LocalPort $item.Port -State Listen -ErrorAction SilentlyContinue)
+    foreach ([hashtable]$item in $servers) {
+        $item.PidPath = Join-Path -Path $runDir -ChildPath ($item.Name + '.pid')
+        [object[]]$listeners = @(Get-NetTCPConnection -LocalPort $item.Port -State Listen -ErrorAction SilentlyContinue)
         if ($listeners.Count -gt 0) {
             if ($listeners.Count -eq 1 -and $listeners[0].LocalAddress -eq $ip -and
-                (Test-Owned $listeners[0].OwningProcess $item.PidPath) -and (Test-Health $ip $item.Port)) {
+                (Test-Owned -ProcessId $listeners[0].OwningProcess -PidPath $item.PidPath) -and (Test-Health -Ip $ip -Port $item.Port)) {
                 $item.AlreadyUp = $true
                 Write-Log "ALREADY UP $($item.Name)"
             } else { throw "$($item.Name): port conflict on $($item.Port)" }
         } else { $item.AlreadyUp = $false }
     }
-    $failed = $false
-    foreach ($item in $servers) {
+    [bool]$failed = $false
+    foreach ([hashtable]$item in $servers) {
         if ($item.AlreadyUp) { continue }
-        $process = $null
-        $pidWritten = $false
+        [System.Diagnostics.Process]$process = $null
+        [bool]$pidWritten = $false
         try {
-            $outLog = Join-Path $logDir ($item.Name + '.out.log')
-            $errLog = Join-Path $logDir ($item.Name + '.err.log')
-            $arguments = @('-m', ('"' + $item.Model + '"')) + $item.Flags + @('--host', $ip, '--port', [string]$item.Port)
+            [string]$outLog = Join-Path -Path $logDir -ChildPath ($item.Name + '.out.log')
+            [string]$errLog = Join-Path -Path $logDir -ChildPath ($item.Name + '.err.log')
+            [string[]]$arguments = @('-m', ('"' + $item.Model + '"')) + $item.Flags + @('--host', $ip, '--port', [string]$item.Port)
             $process = Start-Process -FilePath $server -ArgumentList $arguments -PassThru -WindowStyle Hidden -RedirectStandardOutput $outLog -RedirectStandardError $errLog
-            $record = [ordered]@{ pid = $process.Id; start = $process.StartTime.ToUniversalTime().ToString('o') }
+            [System.Collections.Specialized.OrderedDictionary]$record = [ordered]@{ pid = $process.Id; start = $process.StartTime.ToUniversalTime().ToString('o') }
             $record | ConvertTo-Json -Compress | Set-Content -LiteralPath $item.PidPath -Encoding UTF8
             $pidWritten = $true
-            $healthDeadline = (Get-Date).AddSeconds($HealthTimeoutSec)
-            $healthy = $false
+            [datetime]$healthDeadline = (Get-Date).AddSeconds($HealthTimeoutSec)
+            [bool]$healthy = $false
             do {
-                if (Test-Health $ip $item.Port) { $healthy = $true; break }
+                if (Test-Health -Ip $ip -Port $item.Port) { $healthy = $true; break }
                 if (-not (Get-Process -Id $process.Id -ErrorAction SilentlyContinue)) { break }
-                $remaining = ($healthDeadline - (Get-Date)).TotalSeconds
+                [double]$remaining = ($healthDeadline - (Get-Date)).TotalSeconds
                 if ($remaining -le 0) { break }
                 Start-Sleep -Milliseconds ([int][Math]::Min($PollIntervalSec * 1000, [Math]::Ceiling($remaining * 1000)))
             } while ((Get-Date) -le $healthDeadline)
             if ($healthy) {
                 # A 200 only counts if our launched process is alive and owns the listener.
                 $process.Refresh()
-                $owners = @(Get-NetTCPConnection -LocalPort $item.Port -State Listen -ErrorAction SilentlyContinue |
+                [object[]]$owners = @(Get-NetTCPConnection -LocalPort $item.Port -State Listen -ErrorAction SilentlyContinue |
                     Select-Object -ExpandProperty OwningProcess -Unique)
                 if ($process.HasExited -or $owners.Count -ne 1 -or $owners[0] -ne $process.Id) {
                     throw "health answered on port $($item.Port) but not by launched process $($process.Id)"
@@ -129,8 +150,13 @@ try {
             }
             if ($healthy) { Write-Log "PASS $($item.Name)" } else { Write-Log "FAIL $($item.Name): health check timed out or process exited"; $failed = $true }
         } catch {
-            $launchError = $_
-            if ($process) { try { Stop-Process -Id $process.Id -Force -ErrorAction Stop } catch { } }
+            [System.Management.Automation.ErrorRecord]$launchError = $_
+            if ($process) {
+                try { Stop-Process -Id $process.Id -Force -ErrorAction Stop } catch {
+                    # The launched process may already have exited; the FAIL line below still reports the launch error.
+                    Write-Verbose "Stop-Process $($process.Id) failed: $_"
+                }
+            }
             if ($pidWritten) { Remove-Item -LiteralPath $item.PidPath -Force -ErrorAction SilentlyContinue }
             Write-Log "FAIL $($item.Name): $launchError"; $failed = $true
         }
