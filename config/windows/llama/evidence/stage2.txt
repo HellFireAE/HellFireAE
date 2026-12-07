@@ -7,3 +7,30 @@ $LASTEXITCODE=1
 PS> Get-ScheduledTask -TaskName llama-server-tailnet -ErrorAction SilentlyContinue | Select-Object TaskName,State
 
 PS> Get-NetFirewallRule -DisplayName 'llama-server tailnet' -ErrorAction SilentlyContinue | Select-Object DisplayName,Enabled
+
+=== Check 0: parser and PSScriptAnalyzer ===
+install-autostart.ps1: 0 parser errors
+start-llama.ps1: 0 parser errors
+stop-llama.ps1: 0 parser errors
+Parser error count: 0
+PSScriptAnalyzer finding count: 0
+
+
+Correction: The analyzer count above is invalid. The following errors were emitted during check 0:
+Import-Module : The following error occurred while loading the extended type data file: ,
+C:\Users\Jon\AppData\Local\Temp\codex-pssa-review-6\module\ScriptAnalyzer.types.ps1xml: The file was skipped because of
+the following validation exception: AuthorizationManager check failed..
+At line:6 char:1
++ Import-Module (Join-Path $env:TEMP 'codex-pssa-review-6\module\PSScri ...
++ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : InvalidOperation: (:) [Import-Module], RuntimeException
+    + FullyQualifiedErrorId : FormatXmlUpdateException,Microsoft.PowerShell.Commands.ImportModuleCommand
+
+Invoke-ScriptAnalyzer : The term 'Invoke-ScriptAnalyzer' is not recognized as the name of a cmdlet, function, script
+file, or operable program. Check the spelling of the name, or if a path was included, verify that the path is correct
+and try again.
+At line:7 char:15
++ $findings = @(Invoke-ScriptAnalyzer -Path . -Settings .\scripts\PSScr ...
++               ~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : ObjectNotFound: (Invoke-ScriptAnalyzer:String) [], CommandNotFoundException
+    + FullyQualifiedErrorId : CommandNotFoundException
