@@ -249,3 +249,9 @@ LocalAddress  LocalPort OwningProcess
 
 
 
+
+=== Before check 10: stop servers for logon proof ===
+Stopped chat
+Stopped embed
+$LASTEXITCODE=0
+Listener count: 1
