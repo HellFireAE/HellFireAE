@@ -1,5 +1,6 @@
 param(
     [switch]$Remove,
+    [switch]$AcceptBroadTailnetRule,
     [string]$RouterAddress = '100.72.222.45'
 )
 
@@ -49,16 +50,36 @@ try {
     [string]$startScript = Join-Path -Path $PSScriptRoot -ChildPath 'start-llama.ps1'
     if (-not (Test-Path -LiteralPath $startScript -PathType Leaf)) { throw "Missing script: $startScript" }
 
-    # Any enabled inbound allow rule whose TCP local-port filter covers either port
-    # can widen access, even when its other filters are restrictive.
+    [System.Management.Automation.CommandInfo]$serverCommand = Get-Command llama-server -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+    [string]$server = if ($serverCommand) { $serverCommand.Source } else { Join-Path -Path $env:LOCALAPPDATA -ChildPath 'Microsoft\WinGet\Packages\ggml.llamacpp_Microsoft.Winget.Source_8wekyb3d8bbwe\llama-server.exe' }
+    if (-not (Test-Path -LiteralPath $server -PathType Leaf)) { throw "Missing llama-server: $server" }
+    $server = [System.IO.Path]::GetFullPath($server)
+
+    # Ignore rules limited to another executable, a Windows service, or an app
+    # package: those do not authorize this unpackaged llama-server process.
+    # Unknown filters remain conflicts rather than being treated as safe.
     [object[]]$conflicts = @()
     [object[]]$rules = @(Get-NetFirewallRule -PolicyStore ActiveStore -Enabled True -Direction Inbound -Action Allow |
         Where-Object { $_.DisplayName -ne $ruleName })
-    foreach ([object]$rule in $rules) {
-        foreach ([object]$filter in @($rule | Get-NetFirewallPortFilter)) {
+    [object]$rule = $null
+    [object]$filter = $null
+    [object]$value = $null
+    [string]$part = ''
+    foreach ($rule in $rules) {
+        if ($rule.PackageFamilyName) { continue }
+        [object[]]$appFilters = @($rule | Get-NetFirewallApplicationFilter)
+        [object[]]$serviceFilters = @($rule | Get-NetFirewallServiceFilter)
+        if ($appFilters.Count -eq 1 -and $appFilters[0].Program -eq 'System') { continue }
+        if ($appFilters.Count -eq 1 -and $appFilters[0].Program -and $appFilters[0].Program -ne 'Any') {
+            [string]$program = [Environment]::ExpandEnvironmentVariables([string]$appFilters[0].Program)
+            if ([System.IO.Path]::IsPathRooted($program) -and $program -notmatch '[*?]' -and
+                [System.IO.Path]::GetFullPath($program) -ne $server) { continue }
+        }
+        if ($serviceFilters.Count -eq 1 -and $serviceFilters[0].Service -and $serviceFilters[0].Service -ne 'Any') { continue }
+        foreach ($filter in @($rule | Get-NetFirewallPortFilter)) {
             if ([string]$filter.Protocol -notin @('TCP', '6', 'Any', '256')) { continue }
-            foreach ([object]$value in @($filter.LocalPort)) {
-                foreach ([string]$part in ([string]$value -split ',')) {
+            foreach ($value in @($filter.LocalPort)) {
+                foreach ($part in ([string]$value -split ',')) {
                     [string]$port = $part.Trim()
                     [bool]$covers = $port -eq 'Any' -or $port -eq '*'
                     if ($port -match '^\d+$') { $covers = [int]$port -in @(8081, 8082) }
@@ -72,9 +93,14 @@ try {
         }
     }
     if ($conflicts.Count -gt 0) {
-        Write-Output 'FAIL: other enabled inbound allow rules cover port 8081 or 8082:'
-        $conflicts | Sort-Object -Property Name -Unique | Select-Object -Property Name, DisplayName, Profile, Enabled, Direction, Action | Format-Table -AutoSize | Out-String | Write-Output
-        exit 1
+        [object[]]$uniqueConflicts = @($conflicts | Sort-Object -Property Name -Unique)
+        [object]$conflict = $null
+        if (-not $AcceptBroadTailnetRule) {
+            Write-Output 'FAIL: conflicting inbound allow rules may expose llama-server. Configure a Tailscale ACL; use -AcceptBroadTailnetRule only after reviewing the ACL.'
+            foreach ($conflict in $uniqueConflicts) { Write-Output "CONFLICT: $($conflict.DisplayName) ($($conflict.Name))" }
+            exit 1
+        }
+        foreach ($conflict in $uniqueConflicts) { Write-Output "WARN broad rule accepted: $($conflict.DisplayName) ($($conflict.Name))" }
     }
 
     [string]$user = "$env:USERDOMAIN\$env:USERNAME"

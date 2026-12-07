@@ -4,7 +4,8 @@ $ErrorActionPreference = 'Stop'
 [string]$runDir = Join-Path -Path $PSScriptRoot -ChildPath 'run'
 New-Item -ItemType Directory -Path $logDir, $runDir -Force | Out-Null
 [bool]$failed = $false
-foreach ([string]$name in @('chat', 'embed')) {
+[string]$name = ''
+foreach ($name in @('chat', 'embed')) {
     [string]$pidPath = Join-Path -Path $runDir -ChildPath ($name + '.pid')
     if (-not (Test-Path -LiteralPath $pidPath)) { Write-Output "$name PID file missing; left alone"; continue }
     try {

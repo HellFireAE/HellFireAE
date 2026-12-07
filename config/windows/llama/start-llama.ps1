@@ -91,7 +91,8 @@ try {
     } while ((Get-Date) -le $deadline)
     if (-not $ip) { throw 'Tailscale readiness timed out.' }
 
-    foreach ([string]$model in @($ChatModel, $EmbedModel)) {
+    [string]$model = ''
+    foreach ($model in @($ChatModel, $EmbedModel)) {
         if (-not (Test-Path -LiteralPath $model -PathType Leaf)) { throw "Missing model: $model" }
     }
     [System.Management.Automation.CommandInfo]$serverCommand = Get-Command llama-server -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
@@ -106,7 +107,8 @@ try {
         @{ Name = 'embed'; Port = $EmbedPort; Model = $EmbedModel; Flags = $embedFlags }
     )
     # Check both ports before launching either server.
-    foreach ([hashtable]$item in $servers) {
+    [hashtable]$item = @{}
+    foreach ($item in $servers) {
         $item.PidPath = Join-Path -Path $runDir -ChildPath ($item.Name + '.pid')
         [object[]]$listeners = @(Get-NetTCPConnection -LocalPort $item.Port -State Listen -ErrorAction SilentlyContinue)
         if ($listeners.Count -gt 0) {
@@ -118,7 +120,7 @@ try {
         } else { $item.AlreadyUp = $false }
     }
     [bool]$failed = $false
-    foreach ([hashtable]$item in $servers) {
+    foreach ($item in $servers) {
         if ($item.AlreadyUp) { continue }
         [System.Diagnostics.Process]$process = $null
         [bool]$pidWritten = $false
@@ -148,16 +150,22 @@ try {
                     throw "health answered on port $($item.Port) but not by launched process $($process.Id)"
                 }
             }
-            if ($healthy) { Write-Log "PASS $($item.Name)" } else { Write-Log "FAIL $($item.Name): health check timed out or process exited"; $failed = $true }
+            if (-not $healthy) { throw 'health check timed out or process exited' }
+            Write-Log "PASS $($item.Name)"
         } catch {
             [System.Management.Automation.ErrorRecord]$launchError = $_
+            [bool]$processStopped = $null -eq $process
             if ($process) {
-                try { Stop-Process -Id $process.Id -Force -ErrorAction Stop } catch {
-                    # The launched process may already have exited; the FAIL line below still reports the launch error.
-                    Write-Verbose "Stop-Process $($process.Id) failed: $_"
-                }
+                try {
+                    $process.Refresh()
+                    if (-not $process.HasExited) {
+                        $process.Kill()
+                        if (-not $process.WaitForExit(10000)) { throw 'Process did not exit within 10 seconds.' }
+                    }
+                    $processStopped = $true
+                } catch { Write-Log "FAIL $($item.Name): cleanup failed: $_" }
             }
-            if ($pidWritten) { Remove-Item -LiteralPath $item.PidPath -Force -ErrorAction SilentlyContinue }
+            if ($pidWritten -and $processStopped) { Remove-Item -LiteralPath $item.PidPath -Force -ErrorAction SilentlyContinue }
             Write-Log "FAIL $($item.Name): $launchError"; $failed = $true
         }
     }

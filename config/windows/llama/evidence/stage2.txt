@@ -1,0 +1,9 @@
+PS> powershell -NoProfile -ExecutionPolicy Bypass -File .\config\windows\llama\install-autostart.ps1
+FAIL: conflicting inbound allow rules may expose llama-server. Configure a Tailscale ACL; use -AcceptBroadTailnetRule only after reviewing the ACL.
+CONFLICT: Tailscale-In ({7C2F0B55-54DA-45EA-9F95-B5FE25F03121})
+CONFLICT: Tailscale-In ({C836EFE5-5D9A-4BCF-AAE8-4FCF7C33893C})
+$LASTEXITCODE=1
+
+PS> Get-ScheduledTask -TaskName llama-server-tailnet -ErrorAction SilentlyContinue | Select-Object TaskName,State
+
+PS> Get-NetFirewallRule -DisplayName 'llama-server tailnet' -ErrorAction SilentlyContinue | Select-Object DisplayName,Enabled
