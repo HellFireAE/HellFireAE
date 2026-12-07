@@ -34,3 +34,130 @@ At line:7 char:15
 +               ~~~~~~~~~~~~~~~~~~~~~
     + CategoryInfo          : ObjectNotFound: (Invoke-ScriptAnalyzer:String) [], CommandNotFoundException
     + FullyQualifiedErrorId : CommandNotFoundException
+=== Check 0 retry: process policy and analyzer ===
+Get-ExecutionPolicy -List:
+        Scope ExecutionPolicy
+        ----- ---------------
+MachinePolicy       Undefined
+   UserPolicy       Undefined
+      Process       Undefined
+  CurrentUser       Undefined
+ LocalMachine       Undefined
+
+Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass -Force:
+(no output)
+Import-Module (temporary PSScriptAnalyzer module path) -Force; (Get-Module PSScriptAnalyzer).Version:
+Major : 1
+Minor : 25
+Build : 0
+Revision : -1
+
+Invoke-ScriptAnalyzer with scripts\PSScriptAnalyzerSettings.psd1 | Measure-Object:
+Count : 0
+Findings: (none)
+Invoke-ScriptAnalyzer without settings, Information findings | Measure-Object:
+Count : 0
+Findings: (none)
+
+=== Check 1: opt-in install ===
+WARN broad rule accepted: Tailscale-In ({7C2F0B55-54DA-45EA-9F95-B5FE25F03121})
+WARN broad rule accepted: Tailscale-In ({C836EFE5-5D9A-4BCF-AAE8-4FCF7C33893C})
+Installed task 'llama-server-tailnet' and firewall rule 'llama-server tailnet' for 100.72.222.45 on Tailscale. Task not started.
+$LASTEXITCODE=0
+Task trigger:
+
+
+Enabled               : True
+EndBoundary           : 
+ExecutionTimeLimit    : 
+Id                    : 
+Repetition            : MSFT_TaskRepetitionPattern
+StartBoundary         : 
+Delay                 : 
+UserId                : DESKTOP-LQ6AUG2\Jon
+PSComputerName        : 
+CimClass              : Root/Microsoft/Windows/TaskScheduler:MSFT_TaskLogonTrigger
+CimInstanceProperties : {Enabled, EndBoundary, ExecutionTimeLimit, Id...}
+CimSystemProperties   : Microsoft.Management.Infrastructure.CimSystemProperties
+
+
+
+
+Task principal:
+
+
+UserId    : Jon
+LogonType : Interactive
+RunLevel  : Limited
+
+
+
+
+Task settings:
+
+
+ExecutionTimeLimit : PT0S
+RestartCount       : 3
+RestartInterval    : PT1M
+
+
+
+
+Firewall rule:
+
+
+DisplayName : llama-server tailnet
+Enabled     : True
+Direction   : Inbound
+Action      : Allow
+
+
+
+
+Port filter:
+
+
+Protocol  : TCP
+LocalPort : {8081, 8082}
+
+
+
+
+Address filter:
+
+
+RemoteAddress : 100.72.222.45
+
+
+
+
+Interface filter:
+
+
+InterfaceAlias : Tailscale
+
+
+
+
+Battery settings (underlying task properties):
+
+
+DisallowStartIfOnBatteries : False
+StopIfGoingOnBatteries     : False
+
+
+
+
+
+=== Check 2: repeat install ===
+WARN broad rule accepted: Tailscale-In ({7C2F0B55-54DA-45EA-9F95-B5FE25F03121})
+WARN broad rule accepted: Tailscale-In ({C836EFE5-5D9A-4BCF-AAE8-4FCF7C33893C})
+Installed task 'llama-server-tailnet' and firewall rule 'llama-server tailnet' for 100.72.222.45 on Tailscale. Task not started.
+$LASTEXITCODE=0
+Rule count: 1
+Task count: 1
+
+=== Check 3: start ===
+2026-12-07T09:51:02.8935534-05:00 Tailnet IP: 100.90.114.53; llama-server: C:\Users\Jon\AppData\Local\Microsoft\WinGet\Packages\ggml.llamacpp_Microsoft.Winget.Source_8wekyb3d8bbwe\llama-server.exe; SHA256: AF418A9D7AA3330CD7D1E7736A3B529CC981297DB3F240D9F772DD2B305D6908
+2026-12-07T09:51:03.6783946-05:00 FAIL: chat: port conflict on 8081
+$LASTEXITCODE=1
