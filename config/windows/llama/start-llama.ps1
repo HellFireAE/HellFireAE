@@ -150,22 +150,16 @@ try {
                     throw "health answered on port $($item.Port) but not by launched process $($process.Id)"
                 }
             }
-            if (-not $healthy) { throw 'health check timed out or process exited' }
-            Write-Log "PASS $($item.Name)"
+            if ($healthy) { Write-Log "PASS $($item.Name)" } else { Write-Log "FAIL $($item.Name): health check timed out or process exited"; $failed = $true }
         } catch {
             [System.Management.Automation.ErrorRecord]$launchError = $_
-            [bool]$processStopped = $null -eq $process
             if ($process) {
-                try {
-                    $process.Refresh()
-                    if (-not $process.HasExited) {
-                        $process.Kill()
-                        if (-not $process.WaitForExit(10000)) { throw 'Process did not exit within 10 seconds.' }
-                    }
-                    $processStopped = $true
-                } catch { Write-Log "FAIL $($item.Name): cleanup failed: $_" }
+                try { Stop-Process -Id $process.Id -Force -ErrorAction Stop } catch {
+                    # The launched process may already have exited; the FAIL line below still reports the launch error.
+                    Write-Verbose "Stop-Process $($process.Id) failed: $_"
+                }
             }
-            if ($pidWritten -and $processStopped) { Remove-Item -LiteralPath $item.PidPath -Force -ErrorAction SilentlyContinue }
+            if ($pidWritten) { Remove-Item -LiteralPath $item.PidPath -Force -ErrorAction SilentlyContinue }
             Write-Log "FAIL $($item.Name): $launchError"; $failed = $true
         }
     }

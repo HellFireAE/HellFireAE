@@ -53,10 +53,12 @@ try {
     [System.Management.Automation.CommandInfo]$serverCommand = Get-Command llama-server -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
     [string]$server = if ($serverCommand) { $serverCommand.Source } else { Join-Path -Path $env:LOCALAPPDATA -ChildPath 'Microsoft\WinGet\Packages\ggml.llamacpp_Microsoft.Winget.Source_8wekyb3d8bbwe\llama-server.exe' }
     if (-not (Test-Path -LiteralPath $server -PathType Leaf)) { throw "Missing llama-server: $server" }
-    $server = [System.IO.Path]::GetFullPath($server)
 
     # Ignore rules limited to another executable, a Windows service, or an app
     # package: those do not authorize this unpackaged llama-server process.
+    # A program rule is "another executable" only when its file name is not
+    # llama-server.exe, whatever its folder: winget exposes the binary through
+    # a Links symlink while rules usually name the real Packages path.
     # Unknown filters remain conflicts rather than being treated as safe.
     [object[]]$conflicts = @()
     [object[]]$rules = @(Get-NetFirewallRule -PolicyStore ActiveStore -Enabled True -Direction Inbound -Action Allow |
@@ -66,14 +68,26 @@ try {
     [object]$value = $null
     [string]$part = ''
     foreach ($rule in $rules) {
-        if ($rule.PackageFamilyName) { continue }
         [object[]]$appFilters = @($rule | Get-NetFirewallApplicationFilter)
         [object[]]$serviceFilters = @($rule | Get-NetFirewallServiceFilter)
-        if ($appFilters.Count -eq 1 -and $appFilters[0].Program -eq 'System') { continue }
-        if ($appFilters.Count -eq 1 -and $appFilters[0].Program -and $appFilters[0].Program -ne 'Any') {
-            [string]$program = [Environment]::ExpandEnvironmentVariables([string]$appFilters[0].Program)
-            if ([System.IO.Path]::IsPathRooted($program) -and $program -notmatch '[*?]' -and
-                [System.IO.Path]::GetFullPath($program) -ne $server) { continue }
+        if ($appFilters.Count -eq 1) {
+            # Read filter properties through PSObject so a missing property stays strict-mode safe.
+            [object]$packageProperty = $appFilters[0].PSObject.Properties['Package']
+            [string]$package = if ($packageProperty) { [string]$packageProperty.Value } else { '' }
+            if ($package -and $package -ne 'Any' -and $package -ne '*') { continue }
+            [object]$programProperty = $appFilters[0].PSObject.Properties['Program']
+            [string]$program = if ($programProperty) { [string]$programProperty.Value } else { '' }
+            if ($program -eq 'System') { continue }
+            if ($program -and $program -ne 'Any') {
+                $program = [Environment]::ExpandEnvironmentVariables($program).Trim().Trim('"').Trim()
+                # Leaf name by regex: Path.GetFileName throws on invalid characters in .NET Framework.
+                [string]$programLeaf = $program -replace '^.*[\\/]', ''
+                # Rooted means drive (C:\) or UNC (\\); anything else stays a conflict.
+                [bool]$rooted = $program -match '^([A-Za-z]:[\\/]|[\\/]{2})'
+                # A '~' in the leaf may be an 8.3 short name for llama-server.exe, so it stays a conflict.
+                if ($rooted -and $program -notmatch '[*?]' -and $programLeaf -notmatch '~' -and
+                    $programLeaf -notmatch 'llama-server') { continue }
+            }
         }
         if ($serviceFilters.Count -eq 1 -and $serviceFilters[0].Service -and $serviceFilters[0].Service -ne 'Any') { continue }
         foreach ($filter in @($rule | Get-NetFirewallPortFilter)) {
