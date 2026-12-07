@@ -68,6 +68,10 @@ try {
     [object]$value = $null
     [string]$part = ''
     foreach ($rule in $rules) {
+        # Some Windows app rules expose their package only on the rule itself.
+        [object]$familyProperty = $rule.PSObject.Properties['PackageFamilyName']
+        [string]$family = if ($familyProperty) { [string]$familyProperty.Value } else { '' }
+        if ($family -and $family -ne 'Any' -and $family -ne '*') { continue }
         [object[]]$appFilters = @($rule | Get-NetFirewallApplicationFilter)
         [object[]]$serviceFilters = @($rule | Get-NetFirewallServiceFilter)
         if ($appFilters.Count -eq 1) {
