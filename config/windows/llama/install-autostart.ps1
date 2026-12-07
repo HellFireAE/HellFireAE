@@ -29,9 +29,18 @@ try {
     }
 
     $routerIp = $null
-    if (-not [Net.IPAddress]::TryParse($RouterAddress, [ref]$routerIp) -or
+    # Strict dotted quad first: TryParse alone accepts short forms, hex and surrounding whitespace.
+    if ($RouterAddress -cnotmatch '^[0-9]{1,3}(\.[0-9]{1,3}){3}\z' -or
+        -not [Net.IPAddress]::TryParse($RouterAddress, [ref]$routerIp) -or
         $routerIp.AddressFamily -ne [Net.Sockets.AddressFamily]::InterNetwork) {
         throw 'RouterAddress must be a single IPv4 address.'
+    }
+    # Numeric check on the IPv4 bytes: only 100.64.0.0/10 (Tailscale CGNAT) is allowed.
+    $routerBytes = $routerIp.GetAddressBytes()
+    $inTailnetRange = $routerBytes[0] -eq 100 -and $routerBytes[1] -ge 64 -and $routerBytes[1] -le 127
+    if ($routerBytes[0] -eq 0 -or $routerBytes[0] -eq 127 -or -not $inTailnetRange) {
+        Write-Output "FAIL: RouterAddress $RouterAddress is not allowed. Use a Tailscale address in 100.64.0.0/10; 0.0.0.0, loopback and other ranges are rejected."
+        exit 1
     }
     $adapter = @(Get-NetAdapter -Name 'Tailscale' -ErrorAction SilentlyContinue)
     if ($adapter.Count -ne 1) { throw "Expected one network adapter named Tailscale; found $($adapter.Count)." }
@@ -74,10 +83,17 @@ try {
     $taskPrincipal = New-ScheduledTaskPrincipal -UserId $user -LogonType Interactive -RunLevel Limited
     $settings = New-ScheduledTaskSettingsSet -ExecutionTimeLimit (New-TimeSpan -Seconds 0) -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -RestartCount 3 -RestartInterval (New-TimeSpan -Minutes 1)
 
-    $ownRules = @(Get-NetFirewallRule -DisplayName $ruleName -ErrorAction SilentlyContinue)
-    if ($ownRules.Count -gt 0) { $ownRules | Remove-NetFirewallRule }
-    New-NetFirewallRule -DisplayName $ruleName -Direction Inbound -Protocol TCP -LocalPort 8081,8082 -RemoteAddress $routerIp.ToString() -InterfaceAlias $adapterAlias -Action Allow | Out-Null
     Register-ScheduledTask -TaskName $taskName -Action $action -Trigger $trigger -Principal $taskPrincipal -Settings $settings -Force | Out-Null
+    # Update an existing rule in place (its port, address and interface filters); create only when missing.
+    $ownRules = @(Get-NetFirewallRule -DisplayName $ruleName -ErrorAction SilentlyContinue)
+    if ($ownRules.Count -gt 0) {
+        $ownRules | Set-NetFirewallRule -Enabled True -Direction Inbound -Action Allow
+        $ownRules | Get-NetFirewallPortFilter | Set-NetFirewallPortFilter -Protocol TCP -LocalPort 8081,8082
+        $ownRules | Get-NetFirewallAddressFilter | Set-NetFirewallAddressFilter -RemoteAddress $routerIp.ToString()
+        $ownRules | Get-NetFirewallInterfaceFilter | Set-NetFirewallInterfaceFilter -InterfaceAlias $adapterAlias
+    } else {
+        New-NetFirewallRule -DisplayName $ruleName -Direction Inbound -Protocol TCP -LocalPort 8081,8082 -RemoteAddress $routerIp.ToString() -InterfaceAlias $adapterAlias -Action Allow | Out-Null
+    }
     Write-Output "Installed task '$taskName' and firewall rule '$ruleName' for $routerIp on $adapterAlias. Task not started."
     exit 0
 } catch {

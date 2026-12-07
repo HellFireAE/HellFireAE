@@ -46,11 +46,16 @@ try {
     $ip = $null
     do {
         try {
-            $statusText = & $tailscale status --json 2>$null
-            $statusExit = $LASTEXITCODE
-            $candidate = & $tailscale ip -4 2>$null | Select-Object -First 1
-            $ipExit = $LASTEXITCODE
-            $status = $statusText | ConvertFrom-Json
+            # PS 5.1 turns native stderr into a terminating error under 'Stop'.
+            $previousPreference = $ErrorActionPreference
+            $ErrorActionPreference = 'Continue'
+            try {
+                $statusText = & $tailscale status --json 2>$null
+                $statusExit = $LASTEXITCODE
+                $candidate = & $tailscale ip -4 2>$null | Select-Object -First 1
+                $ipExit = $LASTEXITCODE
+            } finally { $ErrorActionPreference = $previousPreference }
+            $status = [string]::Join([Environment]::NewLine, @($statusText)) | ConvertFrom-Json
             $parsed = $null
             if ($statusExit -eq 0 -and $ipExit -eq 0 -and $status.BackendState -eq 'Running' -and
                 [System.Net.IPAddress]::TryParse([string]$candidate, [ref]$parsed) -and
@@ -74,11 +79,11 @@ try {
     $hash = (Get-FileHash -LiteralPath $server -Algorithm SHA256).Hash
     Write-Log "Tailnet IP: $ip; llama-server: $server; SHA256: $hash"
 
+    if ($ChatPort -eq $EmbedPort) { throw 'Chat and embedding ports must differ.' }
     $servers = @(
         @{ Name = 'chat'; Port = $ChatPort; Model = $ChatModel; Flags = $chatFlags },
         @{ Name = 'embed'; Port = $EmbedPort; Model = $EmbedModel; Flags = $embedFlags }
     )
-    if ($ChatPort -eq $EmbedPort) { throw 'Chat and embedding ports must differ.' }
     # Check both ports before launching either server.
     foreach ($item in $servers) {
         $item.PidPath = Join-Path $runDir ($item.Name + '.pid')
@@ -88,19 +93,22 @@ try {
                 (Test-Owned $listeners[0].OwningProcess $item.PidPath) -and (Test-Health $ip $item.Port)) {
                 $item.AlreadyUp = $true
                 Write-Log "ALREADY UP $($item.Name)"
-            } else { throw "FAIL $($item.Name): port conflict on $($item.Port)" }
+            } else { throw "$($item.Name): port conflict on $($item.Port)" }
         } else { $item.AlreadyUp = $false }
     }
     $failed = $false
     foreach ($item in $servers) {
         if ($item.AlreadyUp) { continue }
+        $process = $null
+        $pidWritten = $false
         try {
             $outLog = Join-Path $logDir ($item.Name + '.out.log')
             $errLog = Join-Path $logDir ($item.Name + '.err.log')
             $arguments = @('-m', ('"' + $item.Model + '"')) + $item.Flags + @('--host', $ip, '--port', [string]$item.Port)
             $process = Start-Process -FilePath $server -ArgumentList $arguments -PassThru -WindowStyle Hidden -RedirectStandardOutput $outLog -RedirectStandardError $errLog
-            $record = @{ pid = $process.Id; start = $process.StartTime.ToUniversalTime().ToString('o') }
+            $record = [ordered]@{ pid = $process.Id; start = $process.StartTime.ToUniversalTime().ToString('o') }
             $record | ConvertTo-Json -Compress | Set-Content -LiteralPath $item.PidPath -Encoding UTF8
+            $pidWritten = $true
             $healthDeadline = (Get-Date).AddSeconds($HealthTimeoutSec)
             $healthy = $false
             do {
@@ -110,8 +118,22 @@ try {
                 if ($remaining -le 0) { break }
                 Start-Sleep -Milliseconds ([int][Math]::Min($PollIntervalSec * 1000, [Math]::Ceiling($remaining * 1000)))
             } while ((Get-Date) -le $healthDeadline)
+            if ($healthy) {
+                # A 200 only counts if our launched process is alive and owns the listener.
+                $process.Refresh()
+                $owners = @(Get-NetTCPConnection -LocalPort $item.Port -State Listen -ErrorAction SilentlyContinue |
+                    Select-Object -ExpandProperty OwningProcess -Unique)
+                if ($process.HasExited -or $owners.Count -ne 1 -or $owners[0] -ne $process.Id) {
+                    throw "health answered on port $($item.Port) but not by launched process $($process.Id)"
+                }
+            }
             if ($healthy) { Write-Log "PASS $($item.Name)" } else { Write-Log "FAIL $($item.Name): health check timed out or process exited"; $failed = $true }
-        } catch { Write-Log "FAIL $($item.Name): $_"; $failed = $true }
+        } catch {
+            $launchError = $_
+            if ($process) { try { Stop-Process -Id $process.Id -Force -ErrorAction Stop } catch { } }
+            if ($pidWritten) { Remove-Item -LiteralPath $item.PidPath -Force -ErrorAction SilentlyContinue }
+            Write-Log "FAIL $($item.Name): $launchError"; $failed = $true
+        }
     }
     if ($failed) { exit 1 }
     exit 0

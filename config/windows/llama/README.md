@@ -21,6 +21,8 @@ Invoke-WebRequest -UseBasicParsing -Proxy $null http://<tailnet-ip>:8081/health
 Invoke-WebRequest -UseBasicParsing -Proxy $null http://<tailnet-ip>:8082/health
 ```
 
+Logs: `logs\start.log` (startup) and `logs\*.log` (server stdout/stderr).
+
 Stop the servers:
 
 ```powershell
