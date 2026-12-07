@@ -464,3 +464,67 @@ Listener count: 0
 llama-server process count: 0
 
 PID file count: 0
+
+=== Bounded stop verification cycle 1 ===
+Start exit: 0
+2026-12-07T10:48:42.9707035-05:00 Tailnet IP: 100.90.114.53; llama-server: C:\Users\Jon\AppData\Local\Microsoft\WinGet\Packages\ggml.llamacpp_Microsoft.Winget.Source_8wekyb3d8bbwe\llama-server.exe; SHA256: AF418A9D7AA3330CD7D1E7736A3B529CC981297DB3F240D9F772DD2B305D6908
+2026-12-07T10:48:49.3900993-05:00 PASS chat
+2026-12-07T10:48:55.0353707-05:00 PASS embed
+=== Selected chat and embed stderr lines ===
+C:\workspace\config\windows\llama\logs\chat.err.log:9:0.05.490.227 I srv    load_model: initializing, n_slots = 4, n_ctx_slot = 8192, kv_unified = 'true'
+C:\workspace\config\windows\llama\logs\embed.err.log:13:0.01.470.886 I srv    load_model: initializing, n_slots = 4, n_ctx_slot = 262144, kv_unified = 'true'
+=== Video controllers ===
+
+
+Name        : Intel(R) UHD Graphics 770
+PNPDeviceID : PCI\VEN_8086&DEV_A780&SUBSYS_D0001458&REV_04\3&11583659&0&10
+AdapterRAM  : 2147479552
+
+Name        : AMD Radeon RX 9070 XT
+PNPDeviceID : PCI\VEN_1002&DEV_7550&SUBSYS_2435148C&REV_C0\6&22071F9&0&00000008
+AdapterRAM  : 4293918720
+
+
+
+
+=== GPU adapter total committed ===
+
+InstanceName                      CookedValue
+------------                      -----------
+luid_0x00000000_0x00009c5a_phys_0 10444787712
+luid_0x00000000_0x0000d195_phys_0   296210432
+luid_0x00000000_0x0000d1c0_phys_0      495616
+
+
+
+Stopped chat
+Stopped embed
+Stop exit: 0
+Immediate listener count: 0
+
+
+=== Bounded stop verification cycle 2 ===
+Start exit: 0
+2026-12-07T10:49:04.4512819-05:00 Tailnet IP: 100.90.114.53; llama-server: C:\Users\Jon\AppData\Local\Microsoft\WinGet\Packages\ggml.llamacpp_Microsoft.Winget.Source_8wekyb3d8bbwe\llama-server.exe; SHA256: AF418A9D7AA3330CD7D1E7736A3B529CC981297DB3F240D9F772DD2B305D6908
+2026-12-07T10:49:10.7298224-05:00 PASS chat
+2026-12-07T10:49:16.3728943-05:00 PASS embed
+Stopped chat
+Stopped embed
+Stop exit: 0
+Immediate listener count: 0
+
+
+=== Bounded stop verification cycle 3 ===
+Start exit: 0
+2026-12-07T10:49:18.7658621-05:00 Tailnet IP: 100.90.114.53; llama-server: C:\Users\Jon\AppData\Local\Microsoft\WinGet\Packages\ggml.llamacpp_Microsoft.Winget.Source_8wekyb3d8bbwe\llama-server.exe; SHA256: AF418A9D7AA3330CD7D1E7736A3B529CC981297DB3F240D9F772DD2B305D6908
+2026-12-07T10:49:25.0965529-05:00 PASS chat
+2026-12-07T10:49:30.7352844-05:00 PASS embed
+Stopped chat
+Stopped embed
+Stop exit: 0
+Immediate listener count: 0
+
+
+=== Bounded stop parser and analyzer ===
+PSScriptAnalyzer finding count: 0
+Parser error count: 0
