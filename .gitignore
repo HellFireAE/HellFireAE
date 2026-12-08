@@ -3,3 +3,7 @@
 .claude/settings.local.json
 .claude/CLAUDE.original.md
 git/.gitconfig
+
+# Windows llama-server runtime state
+config/windows/llama/logs/
+config/windows/llama/run/
