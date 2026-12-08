@@ -146,6 +146,20 @@ for cmd in 'bash config/.claude/hooks/router.sh reset' 'router.sh reset' 'ROUTER
 done
 # Child (subagent) Bash may run tests; Explore, feelings and Plan may not be called from a child.
 for cmd in 'bash config/.claude/hooks/router.test.sh' 'npm test' 'pytest'; do chk 0 pretool "$(childbash "$cmd")"; done
+# Main-thread test guard (TEST_RE on the command with quoted text blanked by strip_q): quoted prose allowed, real runs denied.
+for cmd in 'make test' 'echo "$(make test)"' 'echo "a" ; make test' 'echo "x\"" ; make test' 'echo "a" && bash x.test.sh' 'echo "a" && npm run test:unit' 'echo "$(make test)" && echo '"'x'" 'echo `make test`' 'echo "$(echo "x"; make test)"' 'echo "$(printf "a"; make test)"' 'echo "x; make test' "echo 'x; make test"; do
+  chk 2 pretool "$(bashpayload "$cmd")"
+done
+for cmd in 'gh issue comment 1 --body "ran checks (make test) clean"' 'git commit -m "chore: note; pytest runs later"' 'echo "make test"' 'git commit -m "docs: mention make test in body"' 'gh pr create --body "Ran pytest locally"'; do
+  chk 0 pretool "$(bashpayload "$cmd")"
+done
+# Known best-effort gaps (allowed): quoted command word, shell -c string, newline-separated command, heredoc body.
+chk 0 pretool "$(bashpayload '"make" test')"
+chk 0 pretool "$(bashpayload 'bash -c "make test"')"
+chk 0 pretool "$(bashpayload $'echo start\nmake test')"
+chk 0 pretool "$(bashpayload $'bash <<EOF\nmake test\nEOF')"
+# Long command: stripping skipped above 4096 bytes (fail-closed).
+chk 2 pretool "$(bashpayload "echo \"$(printf 'a%.0s' {1..5000})\"; make test")"
 childagent() { jq -nc --arg t "$1" '{agent_id:"child",tool_name:"Agent",tool_input:{subagent_type:$t,model:"haiku"}}'; }
 for t in Explore feelings Plan; do chk 2 pretool "$(childagent "$t")"; done
 chk 2 pretool '{"agent_id":"child","tool_name":"Task","tool_input":{"subagent_type":"feelings","prompt":"READ-ONLY recon"}}'
