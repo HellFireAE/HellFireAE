@@ -860,6 +860,23 @@ done
 for cmd in 'echo compas.sh reset' 'grep -n reset compas.sh' 'bash compas.sh resetx'; do
   hook "child allowed: $cmd" 0 pretool "$(cbp "$cmd")"
 done
+# Main-thread test guard (TEST_RE on the command with quoted text blanked by strip_q): quoted prose is allowed, real runs denied.
+for cmd in 'make test' 'cd src/x && make test' 'echo ok; make test' 'FOO=1 make test' 'npm run test:unit' 'bash x.test.sh' 'echo "$(make test)"' 'echo "x `make test`"' "echo \$'\\'' ; make test" 'echo "a" ; make test' 'echo "x\"" ; make test' 'echo "a" && bash x.test.sh' 'echo "a" && npm run test:unit' 'echo "$(make test)" && echo '"'x'" 'echo `make test`' 'echo "$(echo "x"; make test)"' 'echo "$(printf "a"; make test)"' 'echo "x; make test' "echo 'x; make test"; do
+  hook "main test denied: $cmd" 2 pretool "$(bp "$cmd")" 'main thread may not run tests'
+done
+for cmd in 'gh issue comment 1 --body "ran checks (make test) clean"' 'git commit -m "chore: note; pytest runs later"' 'echo "make test"' "git commit -m 'fix: run; go test not needed'" 'gh pr create --body "see (bats) output"' 'git commit -m "docs: mention make test in body"' 'gh pr create --body "Ran pytest locally"'; do
+  hook "main test allowed (quoted): $cmd" 0 pretool "$(bp "$cmd")"
+done
+# Known best-effort limits (main thread, allowed): a test run nested in a shell -c string is not matched.
+hook 'main test known gap: bash -c "make test"' 0 pretool "$(bp 'bash -c "make test"')"
+hook "main test known gap: echo x | sh -c 'npm test'" 0 pretool "$(bp "echo x | sh -c 'npm test'")"
+# More known gaps (allowed): quoted command word, newline-separated command, heredoc body.
+hook 'main test known gap: "make" test' 0 pretool "$(bp '"make" test')"
+hook 'main test known gap: newline-separated make test' 0 pretool "$(bp $'echo start\nmake test')"
+hook 'main test known gap: bash heredoc' 0 pretool "$(bp $'bash <<EOF\nmake test\nEOF')"
+# Long command: stripping skipped above 4096 bytes (fail-closed), so a test word is denied.
+hook 'main test denied: long command' 2 pretool "$(bp "echo \"$(printf 'a%.0s' {1..5000})\"; make test")" 'main thread may not run tests'
+hook 'child allowed: echo "make test"' 0 pretool "$(cbp 'echo "make test"')"
 
 # ---- Per-label quarantine marker (spec Requirement 5: Writing, Checking, Reset, Locking) ----
 mk() { mkdir -p "$COMPAS_STATE_DIR/quarantine"; printf '%s' "{\"label\":\"$1\",\"session_id\":\"s1\",\"repo_root\":\"/x\",\"timestamp\":\"2026-12-01T00:00:00Z\"}" >"$COMPAS_STATE_DIR/quarantine/$1.json"; }

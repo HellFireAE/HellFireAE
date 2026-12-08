@@ -423,6 +423,39 @@ split_segments() {
   done
   printf '%s\n' "$out"
 }
+# Blanks quoted text so quoted prose is not read as a command (main-thread TEST_RE only; best-effort). Single quotes and
+# $'...' become ''; double-quoted spans become "". Fails toward deny (returns the raw input) when a quote is unterminated,
+# a double-quoted span holds $( or a backtick (runs code), or the input exceeds 4096 bytes. A backslash outside quotes
+# keeps the next character, so \$ or \' never opens a quote. One pass over quote spans, no per-character loop.
+strip_q() {
+  local s=$1 out= pre c rest ansi
+  local sq_re="^(([^'\\\\]|\\\\.)*)'" dq_re='^(([^"\\]|\\.)*)"'
+  (( ${#s} > 4096 )) && { printf '%s' "$s"; return; }
+  while [[ $s == *[\\\'\"]* ]]; do
+    pre=${s%%[\\\'\"]*}; out+=$pre; s=${s:${#pre}}; c=${s:0:1}; ansi=0
+    case $c in
+      '\') out+=${s:0:2}; s=${s:2} ;;
+      "'")
+        [[ $pre == *'$' ]] && ansi=1
+        rest=${s:1}
+        if (( ansi )); then
+          [[ $rest =~ $sq_re ]] || { printf '%s' "$1"; return; }
+          s=${rest:${#BASH_REMATCH[0]}}
+        else
+          [[ $rest == *"'"* ]] || { printf '%s' "$1"; return; }
+          s=${rest#*\'}
+        fi
+        out+="''" ;;
+      '"')
+        rest=${s:1}
+        [[ $rest =~ $dq_re ]] || { printf '%s' "$1"; return; }
+        [[ ${BASH_REMATCH[1]} == *'$('* || ${BASH_REMATCH[1]} == *'`'* ]] && { printf '%s' "$1"; return; }
+        s=${rest:${#BASH_REMATCH[0]}}
+        out+='""' ;;
+    esac
+  done
+  printf '%s' "$out$s"
+}
 # Bash guards (spec Requirement 12). Child: push, remote mutation, reset, phase and learning. Main thread: tests and reset.
 bash_guard() {
   local cmd=$1 who=$2 lc re seg
@@ -437,7 +470,7 @@ bash_guard() {
     [[ $cmd =~ $PHASE_RE ]] && deny 'subagents may not change the plan phase'
     [[ $cmd =~ $LEARN_RE ]] && deny 'subagents may not record learning'
   else
-    [[ $cmd =~ $TEST_RE ]] && deny 'main thread may not run tests; dispatch a Student'
+    [[ $(strip_q "$cmd") =~ $TEST_RE ]] && deny 'main thread may not run tests; dispatch a Student'
     [[ $cmd =~ $RESET_RE ]] && deny 'compas reset is human-only; run it from a shell outside Claude'
   fi
   return 0
