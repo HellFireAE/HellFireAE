@@ -500,7 +500,9 @@ hook 'main: verify entry takes Explore haiku' 0 pretool "$(mainagent Explore hai
 hook 'main: verify entry denies a Student' 2 pretool "$(mainagent logic haiku "$(P t:v)")"
 hook 'main: explore entry takes Explore haiku' 0 pretool "$(mainagent Explore haiku "$(P t:e)")"
 hook 'main: explore entry denies Plan' 2 pretool "$(mainagent Plan opus "$(P t:e)")"
-hook 'main: plan entry takes Plan opus' 0 pretool "$(mainagent Plan opus "$(P t:p)")"
+hook 'main: plan entry denies Plan opus (Plan is retired)' 2 pretool "$(mainagent Plan opus "$(P t:p)")" 'Agent(Plan) is retired'
+for l in e p a v g d; do hook "main: Plan retired in $l (any model)" 2 pretool "$(mainagent Plan opus "$(P t:$l)")" 'Agent(Plan) is retired'; done
+hook 'main: Plan retired in quarantine too' 2 pretool "$(mainagent Plan haiku "$(P t:q)")" 'Agent(Plan) is retired'
 hook 'main: plan entry denies Explore' 2 pretool "$(mainagent Explore haiku "$(P t:p)")"
 hook 'main: execute entry denies Explore' 2 pretool "$(mainagent Explore haiku "$(P t:a)")"
 hook 'main: grade entry takes READ-ONLY Teacher' 0 pretool "$(mainagent action '' $'TRACK: t:g\nREAD-ONLY review')"
@@ -518,6 +520,35 @@ ok_entry 'done entry restarted into explore' s1 't:d' '.phase == "explore"'
 gate_seed
 hook 'main: done entry denies a Student' 2 pretool "$(mainagent logic haiku "$(P t:d)")"
 
+# ---- Feelings recon and Teacher plan-lock (F1, A1): feelings is main-thread recon in six phases and advisory (no state write);
+# the Teacher locks the plan in phase plan. The gate is phase-agnostic; these rows are the compas.sh decisions.
+gate_seed; keep
+for l in e p a v g d; do
+  hook "main: feelings READ-ONLY allowed in $l (model unset)" 0 pretool "$(mainagent feelings "" "$(printf 'TRACK: t:%s\nREAD-ONLY recon' "$l")")"
+  hook "main: feelings READ-ONLY allowed in $l (model opus, ignored)" 0 pretool "$(mainagent feelings opus "$(printf 'TRACK: t:%s\nREAD-ONLY recon' "$l")")"
+done
+same 'main: feelings dispatches write no state'
+hook 'main: feelings in quarantine denied' 2 pretool "$(mainagent feelings haiku "$(P t:q)")" 'TRACK: t:q; '
+hook 'main: feelings without TRACK denied' 2 pretool "$(mainagent feelings haiku 'recon')" 'TRACK:' 't:a'
+hook 'main: feelings with TRACK but no READ-ONLY denied' 2 pretool "$(mainagent feelings haiku "$(P t:e)")" 'TRACK: t:e; dispatch refused'
+hook 'main: feelings with --write denied' 2 pretool "$(mainagent feelings haiku $'TRACK: t:e\nREAD-ONLY --write')" 'TRACK: t:e'
+hook 'main: feelings with --background denied' 2 pretool "$(mainagent feelings haiku $'TRACK: t:e\nREAD-ONLY --background')" 'TRACK: t:e'
+hook 'main: feelings on a strikes-3 entry quarantines at dispatch' 2 pretool "$(mainagent feelings haiku "$(P t:k)")" 'TRACK: t:k; reached'
+ok_entry 'feelings quarantine: t:k quarantined' s1 't:k' '.phase == "quarantine"'
+reset_dirs; cstate s1 "$(jq -nc --argjson e "$(E explore 1 '{"last_fail":{"class":"counted","open":true}}')" '{"t:e":$e}')"
+hook 'main: feelings dispatch leaves an open FAIL open' 0 pretool "$(mainagent feelings haiku $'TRACK: t:e\nREAD-ONLY recon')"
+ok_entry 'feelings dispatch: open FAIL still open, strikes 1' s1 't:e' '.last_fail == {"class":"counted","open":true} and .strikes == 1'
+gate_seed; keep
+hook 'main: plan Teacher with READ-ONLY allowed' 0 pretool "$(mainagent action '' $'TRACK: t:p\nREAD-ONLY review')"
+same 'main: plan Teacher dispatch writes no state'
+hook 'main: plan Teacher without READ-ONLY denied' 2 pretool "$(mainagent action '' "$(P t:p)")" 'TRACK: t:p'
+hook 'main: plan Teacher with --write denied' 2 pretool "$(mainagent action '' $'TRACK: t:p\nREAD-ONLY --write')" 'TRACK: t:p'
+hook 'main: plan Teacher with --background denied' 2 pretool "$(mainagent action '' $'TRACK: t:p\nREAD-ONLY --background')" 'TRACK: t:p'
+hook 'main: execute Teacher denied (plan-lock is phase plan only)' 2 pretool "$(mainagent action '' $'TRACK: t:a\nREAD-ONLY review')" 'TRACK: t:a'
+gate_seed; keep
+hook 'stop: feelings stop is no change in explore' 0 subagent-stop "$(stp feelings 'recon notes' "$(LT e)")"; same 'feelings stop in explore'
+hook 'stop: feelings stop is no change in plan' 0 subagent-stop "$(stp feelings $'x\nVERDICT: PASS' "$(LT p)")"; same 'feelings stop in plan'
+
 # ---- Dispatch gating, child callers (spec Requirement 4 and the R1 mitigation, Requirement 6) ----
 gate_seed; keep
 hook 'child: t:a haiku allowed by its own grade' 0 pretool "$(childagent logic haiku "$(P t:a)" "$(LT a)")"
@@ -534,6 +565,7 @@ hook 'child: strikes-3 entry grades opus, never quarantine-checked' 0 pretool "$
 hook 'child: Explore denied' 2 pretool "$(childagent Explore haiku "$(P t:a)" "$(LT a)")"
 hook 'child: Plan denied' 2 pretool "$(childagent Plan opus "$(P t:a)" "$(LT a)")"
 hook 'child: Teacher denied' 2 pretool "$(childagent action '' $'TRACK: t:g\nREAD-ONLY review' "$(LT g)")"
+hook 'child: feelings denied (recon is main-thread only)' 2 pretool "$(childagent feelings haiku "$(P t:e)" "$(LT e)")" 'may not call Explore, feelings or Plan'
 hook 'child: absent transcript_path denied' 2 pretool "$(childagent logic haiku "$(P t:a)" -)" 'TRACK:' 't:a'
 hook 'child: relative transcript_path denied' 2 pretool "$(childagent logic haiku "$(P t:a)" "tr/L-a.jsonl")" 'TRACK:' 't:a'
 hook 'child: missing transcript file denied' 2 pretool "$(childagent logic haiku "$(P t:a)" "$TR/L-missing.jsonl")" 'TRACK:' 't:a'
@@ -567,8 +599,15 @@ hook 'stop: logic in explore is no change (no recon fallback)' 0 subagent-stop "
 gate_seed; keep
 hook 'stop: logic in verify is no change (no recon fallback)' 0 subagent-stop "$(stp logic '' "$(LT v)")"; same 'logic stop in verify'
 gate_seed
-hook 'stop: Plan in plan moves to execute with planned' 0 subagent-stop "$(stp Plan '' "$(LT p)")"
+hook 'stop: action PASS in plan moves to execute with planned' 0 subagent-stop "$(stp action $'plan locked\nVERDICT: PASS' "$(LT p)")"
 ok_entry 'plan stop: t:p execute' s1 't:p' '.phase == "execute" and .planned == true'
+gate_seed; keep
+hook 'stop: Plan stop in plan is no change (Plan is retired)' 0 subagent-stop "$(stp Plan '' "$(LT p)")"; same 'Plan stop in plan'
+gate_seed; keep
+hook 'stop: action FAIL in plan stays plan, strikes unchanged' 0 subagent-stop "$(stp action $'x\nVERDICT: FAIL' "$(LT p)")"; same 'plan FAIL stop'
+ok_entry 'plan FAIL: t:p still plan, strikes 0' s1 't:p' '.phase == "plan" and .strikes == 0 and .planned == false'
+gate_seed; keep
+hook 'stop: action with no verdict in plan is no change' 0 subagent-stop "$(stp action 'the plan is still running' "$(LT p)")"; same 'plan no-verdict stop'
 gate_seed; keep
 hook 'stop: logic in plan without plan_pending is no change' 0 subagent-stop "$(stp logic '' "$(LT p)")"; same 'plan stop without plan_pending'
 gate_seed; keep

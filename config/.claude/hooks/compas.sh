@@ -15,6 +15,8 @@
 LABEL_RE='^[A-Za-z0-9._:-]{1,64}$'
 QUARANTINE_STRIKES=3
 TEACHER_TYPE="action"
+# Plan is retired (conductor-engine ADR 0025, cited as proposed): every main-thread and child Agent(Plan) is denied with this text.
+RETIRED_MSG='Agent(Plan) is retired (conductor-engine ADR 0025). Recon is Agent(Explore, haiku) or Agent(feelings) with TRACK and READ-ONLY; the Teacher (action) writes the plan in phase plan.'
 USAGE='usage: compas.sh init [--session <sid>] | phase [--session <sid>] <label> | reset [--session <sid>] [--track <label>] | learning [--session <sid>] <label> | pretool | subagent-stop | session-start | transcript-label <path>|--payload | handback-verdict <path>'
 deny() { echo "compas: ${1:-denied}" >&2; exit 2; }
 note() { echo "compas: $1" >&2; }
@@ -448,7 +450,7 @@ child_dispatch() {
   jget ttype 'if (.tool_input.subagent_type | type) == "string" then .tool_input.subagent_type else "" end'
   jget model 'if (.tool_input.model | type) == "string" then .tool_input.model else "" end'
   case $ttype in
-    Explore|Plan) track_deny '' 'subagents may not call Explore or Plan; recon is main-thread only' ;;
+    Explore|feelings|Plan) track_deny '' 'subagent may not call Explore, feelings or Plan; recon is main-thread only' ;;
     logic) ;;
     *) track_deny '' 'subagent Agent calls are limited to logic Students at or below the session grade' ;;
   esac
@@ -496,8 +498,8 @@ main_dispatch() {
       elif $e.phase == "done" and $t == "Explore" and $m == "haiku" then "restart"
       elif ($e.phase == "explore" or $e.phase == "verify") and $t == "Explore" and $m == "haiku" then "allow"
       elif $e.phase == "execute" and $t == "logic" and $m == (if $e.strikes == 0 then "haiku" elif $e.strikes == 1 then "sonnet" else "opus" end) then "allow"
-      elif $e.phase == "plan" and $t == "Plan" and $m == "opus" then "allow"
-      elif $e.phase == "grade" and $t == $tk and $ro then "allow"
+      elif ($e.phase == "plan" or $e.phase == "grade") and $t == $tk and $ro then "allow"
+      elif ($e.phase | IN("explore","plan","execute","verify","grade","done")) and $t == "feelings" and $ro then "advise"
       else "deny" end' "$state" 2>/dev/null) || track_deny "$lab" 'bad compas state'
   case $dec in
     quarantine)
@@ -507,10 +509,14 @@ main_dispatch() {
     allow)
       apply --arg l "$lab" '.[0] | if (.tracks[$l].last_fail | type) == "object" then .tracks[$l].last_fail.open = false else . end'
       exit 0 ;;
+    advise)
+      # Feelings recon is advisory: it writes no state (no FAIL is closed, no phase moves), so learning stays available.
+      exit 0 ;;
     restart)
       apply --arg l "$lab" '.[0] | .tracks[$l] |= (.phase = "explore" | .explored = false | .planned = false | .executed = false | .strikes = 0 | .recon_pending = false) | if (.tracks[$l].last_fail | type) == "object" then .tracks[$l].last_fail.open = false else . end'
       exit 0 ;;
-    *) track_deny "$lab" "dispatch refused: this subagent type and model are not allowed in this entry's phase and strikes state" ;;
+    *) [[ $ttype != Plan ]] || track_deny "$lab" "$RETIRED_MSG"
+      track_deny "$lab" "dispatch refused: this subagent type and model are not allowed in this entry's phase and strikes state" ;;
   esac
 }
 # do_pretool: PreToolUse gate. Child and main-thread Agent/Task are gated per track; Bash guards apply to both;
@@ -566,7 +572,7 @@ do_stop() {
   need_state "$L"
   if [[ $(jq -r --arg l "$L" '.tracks | has($l)' "$state") != true ]]; then stop_note "$L"; fi
   ph=$(jq -r --arg l "$L" '.tracks[$l].phase' "$state")
-  if [[ $agent == "$TEACHER_TYPE" && $ph == grade ]]; then
+  if [[ $agent == "$TEACHER_TYPE" && ( $ph == grade || $ph == plan ) ]]; then
     # A message carrying a decoded NUL is not a verdict source at all (its exemption from the payload check only keeps the
     # fail-closed cases at rc 0); the handback below still decides.
     msgv=$(jq -r '(.last_assistant_message | if type == "string" and (contains("\u0000") | not) then (split("\n") | map(select(test("^\\s*$") | not)) | (last // "") | sub("\r$"; "")) else "" end) | if . == "VERDICT: PASS" or . == "VERDICT: FAIL" then . else "" end' <<<"$payload")
@@ -581,7 +587,7 @@ do_stop() {
   # stop leaves the state file's bytes, inode and mtime alone. A Teacher stop in grade with no verdict prints the Teacher note.
   local STOP_F='.[0] as $s | $s.tracks[$l] as $e
     | (if $e.phase == "explore" and $at == "Explore" then $e + {explored: true, phase: "plan", recon_pending: false}
-       elif $e.phase == "plan" and $at == "Plan" then $e + {planned: true, phase: "execute", recon_pending: false}
+       elif $e.phase == "plan" and $at == $tk and $v == "VERDICT: PASS" then $e + {planned: true, phase: "execute", recon_pending: false}
        elif $e.phase == "execute" and $at == "logic" then $e + {executed: true, phase: "verify", recon_pending: false}
        elif $e.phase == "verify" and $at == "Explore" then $e + {phase: "grade", recon_pending: false}
        elif $e.phase == "grade" and $at == $tk and $v == "VERDICT: PASS" then $e + {phase: "done", strikes: 0, last_fail: null}
