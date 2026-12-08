@@ -106,3 +106,19 @@ The hooks do not read `workspace.conf` yet. A later step is planned to have them
 - `DENY_STRINGS` as a commit-time guard, in addition to `make check-deny`.
 
 Until then, changing these variables has no effect on hook behaviour.
+
+## Addendum (2026-12-08): recon and Teacher plan-lock
+
+- **Plan is retired.** `Agent(Plan)` is refused everywhere: from the main thread in any phase and at any model, and from subagents. `compas.sh`, `agent-gate-compas.sh`, the legacy `agent-gate.sh` and `router.sh` all drop it from their allow lists. `agent-gate.sh`, `agent-gate-compas.sh` and `compas.sh` print a retired message that names `Explore` and `feelings` as the replacement. `router.sh` prints only the generic `router: denied`. The reasoning is in conductor-engine ADR 0025 (proposed).
+- **Recon is read-only.** Two agent types do recon, and both are read-only:
+  - `Explore` (haiku) in phases explore, verify and done, as before.
+  - `feelings` (a gut-check and recon agent run through agy). It is dispatched from the main thread only. The first prompt line must be `TRACK: <label>`, and the prompt must carry the READ-ONLY marker. `--write` and `--background` are denied. It is allowed in every non-quarantine phase (explore, plan, execute, verify, grade, done) and denied when the label is quarantined. The model argument is ignored. A child (subagent) `feelings` call is denied.
+  - A feelings stop writes no state and is advisory. It does not satisfy the explore-to-plan or verify-to-grade transitions. Those still need their own stops.
+  - The feelings charter (`.claude/agents/feelings.md`, line 43) says that when the agy CLI is unavailable the seat is played directly and the run is recorded as `cli: unavailable(reason)`. No gate reads that line. An unavailable run is a flag on the task, not an attempt, and does not move the strike ladder.
+  - Writer-role feelings is not dispatchable under the gates. Writer work goes to `logic`.
+- **Teacher (action) locks the plan.** In phase plan the Teacher may be dispatched read-only: the READ-ONLY marker is required, and `--write` and `--background` are denied.
+  - `VERDICT: PASS` moves the entry to phase execute with `planned=true`.
+  - `VERDICT: FAIL` leaves the entry in phase plan with strikes unchanged. A failed plan is not a strike.
+  - No verdict leaves the state unchanged.
+  - The Teacher returns the plan text, and the main thread records it as `plan.md`. The Teacher locks the plan; the main thread records it. This replaces the earlier wording that the Teacher writes the locked plan.
+- **Legacy gate and router.** `agent-gate.sh` and `router.sh` got the same type rules: Plan removed, feelings allowed from the main thread and denied as a child, and action allowed in plan. They have no per-track state, so neither checks the TRACK line. `agent-gate.sh` checks no READ-ONLY marker either. `router.sh` does enforce READ-ONLY (and no `--write` or `--background`) for main-thread `feelings` and for the Teacher in phases plan and grade. The TRACK check applies in compas mode only.

@@ -41,3 +41,10 @@ Each script's header is the reference for anything not listed here.
 ## Addendum (2026-12-08)
 - `general-purpose` and `claude` subagent types are disallowed as Students; only `logic` is allowed, with no alias. The Teacher type is `action` (formerly `codex:codex-rescue`).
 - The READ-ONLY recon fallback (and its `recon_pending` state) was dropped from `router.sh`, `compas.sh` and `agent-gate.sh`. Explore (haiku) and Plan (opus) remain the recon path.
+
+## Addendum (2026-12-08): recon and Teacher plan-lock
+This addendum supersedes the Explore and Plan bullet in Decision and the Plan clause of the earlier addendum above. The earlier text stays as written.
+- **Plan is retired.** `Agent(Plan)` is refused by every gate and router, from the main thread and from subagents, in any phase and at any model. Recon is `Explore` (haiku) and `feelings`, both read-only. The reasoning is in conductor-engine ADR 0025 (proposed).
+- **feelings is advisory recon.** It is dispatched from the main thread only, with a `TRACK: <label>` first line and the READ-ONLY marker, and it is allowed in every non-quarantine phase. It writes no state and does not satisfy the explore-to-plan or verify-to-grade transitions. The feelings charter (`.claude/agents/feelings.md`, line 43) records an unavailable CLI as `cli: unavailable(reason)`; no gate reads it. An unavailable run is a flag on the task, not an attempt. Writer-role feelings is not dispatchable under the gates; writer work goes to `logic`.
+- **Teacher plan-lock.** The Teacher (`action`) may be dispatched read-only in phase plan to lock the plan. `VERDICT: PASS` moves the entry to execute with `planned=true`. `VERDICT: FAIL` leaves it in plan with strikes unchanged. The Teacher returns the plan text and the main thread records `plan.md`: the Teacher locks it, the main thread records it.
+- **Legacy gate and router.** `agent-gate.sh` and `router.sh` got the same type rules. Neither checks the TRACK line, since they have no per-track state. `agent-gate.sh` checks no READ-ONLY marker; `router.sh` still enforces READ-ONLY for main-thread `feelings` and for the Teacher in plan and grade.
