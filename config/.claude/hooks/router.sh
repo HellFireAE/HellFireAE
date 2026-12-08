@@ -10,6 +10,8 @@
 #   Recon fallback (Gap B, main thread only): general-purpose(haiku) with READ-ONLY in the prompt is allowed in
 #   explore, verify and done (done restarts to explore) when Explore is unavailable; it sets recon_pending, and only
 #   a general-purpose stop with recon_pending advances explore -> plan or verify -> grade. READ-ONLY is a prompt convention, not a sandbox.
+#   Plan fallback (main thread only): general-purpose(opus) with READ-ONLY in the prompt is allowed in plan when Plan is
+#   unavailable; it reuses recon_pending, and only a general-purpose stop with recon_pending advances plan -> execute (planned).
 # 3 consecutive FAILs on one phase -> quarantine (all main-thread Agent/Task denied). Human recovery: reset.
 # Gap C: that quarantine also writes $ROUTER_STATE_DIR/quarantine/<sha256 of the canonical git root of the payload cwd>.json
 # (cwd itself outside git). A main-thread Agent/Task is denied while that marker exists, whatever the session state says;
@@ -265,6 +267,7 @@ case $sub in
     # Readers never acquire the lock after initialization.
     result=$(jq -er -s --arg teacher "$TEACHER_TYPE" --arg valid "$valid" --argjson qm "$qm" '
       def readonly_fallback($i): ($i.subagent_type == "general-purpose") and ($i.model == "haiku") and (($i.prompt|type)=="string") and (($i.prompt|contains("READ-ONLY"))==true);
+      def plan_fallback($i): ($i.subagent_type == "general-purpose") and ($i.model == "opus") and (($i.prompt|type)=="string") and (($i.prompt|contains("READ-ONLY"))==true);
       if length != 2 or (.[1] | (type != "object" or (.phase | IN("explore","plan","execute","verify","grade","done","quarantine")|not) or (.explored|type!="boolean") or (.planned|type!="boolean") or (.executed|type!="boolean") or (.repo_tier|type!="string") or (.session_id|type!="string") or (.strikes|type!="number" or . < 0 or floor != .) or ((.plan_phase // "")|type!="string") or (has("recon_pending") and (.recon_pending|type!="boolean")))) then error("state") else .[0] as $p | .[1] as $s |
       if ($p.tool_name|type)!="string" then error("tool")
       elif ($p.tool_name | IN("Write","Edit","MultiEdit","NotebookEdit")) then "deny"
@@ -273,6 +276,7 @@ case $sub in
         elif $s.phase == "done" and $i.subagent_type == "Explore" and $i.model == "haiku" then "restart"
         elif $s.phase == "done" and readonly_fallback($i) then "restart_recon"
         elif ($s.phase == "explore" or $s.phase == "verify") and readonly_fallback($i) then "allow_recon"
+        elif $s.phase == "plan" and plan_fallback($i) then "allow_plan"
         elif (($s.phase == "explore" or $s.phase == "verify") and $i.subagent_type == "Explore" and $i.model == "haiku")
           or ($s.phase == "execute" and ($i.subagent_type | IN("general-purpose","claude")) and $i.model == (if $s.strikes == 0 then "haiku" elif $s.strikes == 1 then "sonnet" else "opus" end))
           or ($s.phase == "plan" and $i.subagent_type == "Plan" and $i.model == "opus")
@@ -283,6 +287,7 @@ case $sub in
       restart) sub=restart ;;
       restart_recon) sub=restart; rr=true ;;
       allow_recon) sub=recon ;;
+      allow_plan) sub=planfb ;;
       *) deny ;;
     esac ;;
   *) deny 'unknown subcommand' ;;
@@ -339,6 +344,9 @@ case $sub in
   recon)
     # Main-thread recon fallback allowed in explore or verify: set recon_pending under the lock.
     jq -er -s '.[0] | if .phase == "explore" or .phase == "verify" then .recon_pending=true else error("phase changed") end' "$state" >"$tmp" || deny 'recon' ;;
+  planfb)
+    # Main-thread plan fallback allowed in plan: set recon_pending under the lock.
+    jq -er -s '.[0] | if .phase=="plan" then .recon_pending=true else error("phase changed") end' "$state" >"$tmp" || deny 'plan fallback' ;;
   phase)
     # Maintainer-callable. New label: strikes=0 and back to execute at Grade 1 (plan already exists). Same label: no-op.
     # Quarantine is never exited this way (human reset only). Gap C: refused while the cwd repo's marker exists.
@@ -354,13 +362,14 @@ case $sub in
     jq -er -s '.[0] | .phase="explore" | .explored=false | .planned=false | .executed=false | .strikes=0 | .plan_phase="" | .recon_pending=false' "$state" >"$tmp" || deny 'reset' ;;
   subagent-stop)
     jq -er -s --argjson p "$payload" --arg teacher "$TEACHER_TYPE" --arg hv "$hv" '
-      .[0] | if .phase=="explore" and $p.agent_type=="Explore" then .explored=true | .phase="plan"
+      .[0] | if .phase=="explore" and $p.agent_type=="Explore" then .explored=true | .recon_pending=false | .phase="plan"
       elif .phase=="plan" and $p.agent_type=="Plan" then .planned=true | .phase="execute"
       elif .phase=="execute" and ($p.agent_type|IN("general-purpose","claude")) then .executed=true | .phase="verify"
-      elif .phase=="verify" and $p.agent_type=="Explore" then .phase="grade"
+      elif .phase=="verify" and $p.agent_type=="Explore" then .recon_pending=false | .phase="grade"
       # Recon fallback stops advance only while recon_pending is true (set by an allowed fallback call), and clear it.
       elif .phase=="explore" and $p.agent_type=="general-purpose" and .recon_pending==true then .explored=true | .recon_pending=false | .phase="plan"
       elif .phase=="verify" and $p.agent_type=="general-purpose" and .recon_pending==true then .recon_pending=false | .phase="grade"
+      elif .phase=="plan" and $p.agent_type=="general-purpose" and .recon_pending==true then .planned=true | .recon_pending=false | .phase="execute"
       elif .phase=="grade" and $p.agent_type==$teacher then
         # Verdict = last non-blank line (blank = empty or whitespace-only); only one trailing CR stripped; exact match.
         # When that line is not a VERDICT line, the validated transcript token ($hv: PASS, FAIL or empty) is used instead.
