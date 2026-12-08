@@ -1,3 +1,27 @@
 [submodule "src/Ntara"]
 	path = src/Ntara
 	url = https://github.com/jonathanhfmills/Ntara.git
+[submodule "src/conductor-engine"]
+	path = src/conductor-engine
+	url = https://github.com/HellFireAE/conductor-engine.git
+[submodule "src/Cosmo-and-Wanda"]
+	path = src/Cosmo-and-Wanda
+	url = https://github.com/HellFireAE/Cosmo-and-Wanda.git
+[submodule "src/lucid-memory"]
+	path = src/lucid-memory
+	url = https://github.com/HellFireAE/lucid-memory.git
+[submodule "src/git-orchestrator"]
+	path = src/git-orchestrator
+	url = https://github.com/HellFireAE/git-orchestrator.git
+[submodule "src/website-wp_theme-template"]
+	path = src/website-wp_theme-template
+	url = https://github.com/HellFireAE/website-wp_theme-template.git
+[submodule "src/website-wp_bedrock-template"]
+	path = src/website-wp_bedrock-template
+	url = https://github.com/HellFireAE/website-wp_bedrock-template.git
+[submodule "src/aw-android-adb"]
+	path = src/aw-android-adb
+	url = https://github.com/HellFireAE/aw-android-adb.git
+[submodule "src/aw-watcher-screenshot-linux"]
+	path = src/aw-watcher-screenshot-linux
+	url = https://github.com/HellFireAE/aw-watcher-screenshot-linux.git
