@@ -646,6 +646,25 @@ o=$(note "$(stop codex:codex-rescue 'looks good, VERDICT: PASS.')"); nchk "$o" '
 o=$(note "$(tstop '' "$TR/nohb.jsonl")"); nchk "$o" 'case=transcript-fallback-empty'; assert '.phase == "grade" and .strikes == 0'
 n=$((n+1)); o=$(note "$(stop codex:codex-rescue 'VERDICT: PASS')"); [[ -z $o ]] || { f=$((f+1)); echo 'FAIL note on recognized verdict'; }
 n=$((n+1)); setstate '.phase="plan"'; o=$(bash "$G" subagent-stop <<<"$(stop Plan '')" 2>&1 >/dev/null); [[ $o != *grade-phase* ]] || { f=$((f+1)); echo 'FAIL grade note outside grade'; }
+# Plan-phase fallback (conductor-engine#27): general-purpose opus with READ-ONLY, main thread only, plan phase only.
+pfb() { jq -nc --arg m "$1" --arg t "$2" --arg p "${3-}" '{tool_name:"Agent",tool_input:{subagent_type:$t,model:$m,prompt:$p}}'; }
+PFB='READ-ONLY plan: outline the change'
+setstate '.phase="plan" | .recon_pending=false | .planned=false | .strikes=0'
+chk 0 pretool "$(pfb opus general-purpose "$PFB")"; assert '.phase == "plan" and .recon_pending == true and (.planned|not)'
+for c in "opus general-purpose no marker here" "opus general-purpose read-only plan" "sonnet general-purpose $PFB" "haiku general-purpose $PFB" "opus claude $PFB"; do
+  setstate '.phase="plan" | .recon_pending=false'; chk 2 pretool "$(pfb "${c%% *}" "$(cut -d' ' -f2 <<<"$c")" "${c#* * }")"; assert '.phase == "plan" and .recon_pending == false'
+done
+setstate '.phase="plan" | .recon_pending=false'; chk 2 pretool "$(jq -nc --arg p "$PFB" '{tool_name:"Agent",tool_input:{subagent_type:"general-purpose",prompt:$p}}')"; assert '.phase == "plan" and .recon_pending == false'
+for ph in grade quarantine execute explore; do
+  setstate ".phase=\"$ph\" | .recon_pending=false | .strikes=0"; chk 2 pretool "$(pfb opus general-purpose "$PFB")"; assert ".phase == \"$ph\" and .recon_pending == false"
+done
+setstate '.phase="plan" | .recon_pending=false'; chk 2 pretool "$(jq -c '.agent_id="child"' <<<"$(pfb opus general-purpose "$PFB")")"; assert '.phase == "plan" and .recon_pending == false'
+setstate '.phase="plan" | .recon_pending=true | .planned=false'; chk 0 subagent-stop "$(stop general-purpose '')"; assert '.phase == "execute" and .planned and .recon_pending == false'
+setstate '.phase="plan" | .recon_pending=false | .planned=false'; chk 0 subagent-stop "$(stop general-purpose '')"; assert '.phase == "plan" and (.planned|not) and .recon_pending == false'
+setstate '.phase="plan" | .recon_pending=false | .planned=false'; chk 0 subagent-stop "$(stop Plan '')"; assert '.phase == "execute" and .planned'
+setstate '.phase="plan" | .recon_pending=true | .planned=false | .explored=true'
+chk 0 subagent-stop "$(stop Explore '')"; assert '.phase == "plan" and (.planned|not) and .recon_pending == true'
+chk 0 subagent-stop "$(jq -c '.agent_id="child"' <<<"$(stop Explore '')")"; assert '.phase == "plan" and (.planned|not)'
 start=$(date +%s%N); for i in {1..50}; do bash "$G" pretool <<<'{"session_id":"perf","tool_name":"Read"}' >/dev/null 2>&1; done; elapsed=$(( ($(date +%s%N)-start)/50/1000000 )); n=$((n+1)); [[ $elapsed -lt 50 ]] || { f=$((f+1)); echo "FAIL average ${elapsed}ms"; }
 echo "cases=$n fail=$f pretool_avg=${elapsed}ms"
 [[ $f -eq 0 ]]

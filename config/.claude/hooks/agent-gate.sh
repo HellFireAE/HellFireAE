@@ -25,7 +25,7 @@ child_gate() {
   ((want <= rank)) || child_deny "subagent model above the session grade"
   return 0
 }
-deny() { echo "agent-gate: ${1:-denied}. Allowed: main thread Agent(Explore, haiku) and Agent(Plan, opus) for recon, or Agent(general-purpose, haiku) with READ-ONLY in the prompt as recon fallback (explore, verify, done); Agent(codex:codex-rescue) as read-only Teacher; Agent(general-purpose|claude) with model haiku, sonnet or opus as Student. Subagents may not call Explore or Plan." >&2; exit 2; }
+deny() { echo "agent-gate: ${1:-denied}. Allowed: main thread Agent(Explore, haiku) and Agent(Plan, opus) for recon, or Agent(general-purpose, haiku) with READ-ONLY in the prompt as recon fallback (explore, verify, done), or Agent(general-purpose, opus) with READ-ONLY in the prompt as plan fallback (plan); Agent(codex:codex-rescue) as read-only Teacher; Agent(general-purpose|claude) with model haiku, sonnet or opus as Student. Subagents may not call Explore or Plan." >&2; exit 2; }
 command -v jq >/dev/null || deny "jq missing"
 state_dir=${ROUTER_STATE_DIR:-$HOME/.claude/state/router}
 payload=$(cat) || deny "bad payload"
