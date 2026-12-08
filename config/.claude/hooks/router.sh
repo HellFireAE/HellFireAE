@@ -362,10 +362,10 @@ case $sub in
     jq -er -s '.[0] | .phase="explore" | .explored=false | .planned=false | .executed=false | .strikes=0 | .plan_phase="" | .recon_pending=false' "$state" >"$tmp" || deny 'reset' ;;
   subagent-stop)
     jq -er -s --argjson p "$payload" --arg teacher "$TEACHER_TYPE" --arg hv "$hv" '
-      .[0] | if .phase=="explore" and $p.agent_type=="Explore" then .explored=true | .phase="plan"
+      .[0] | if .phase=="explore" and $p.agent_type=="Explore" then .explored=true | .recon_pending=false | .phase="plan"
       elif .phase=="plan" and $p.agent_type=="Plan" then .planned=true | .phase="execute"
       elif .phase=="execute" and ($p.agent_type|IN("general-purpose","claude")) then .executed=true | .phase="verify"
-      elif .phase=="verify" and $p.agent_type=="Explore" then .phase="grade"
+      elif .phase=="verify" and $p.agent_type=="Explore" then .recon_pending=false | .phase="grade"
       # Recon fallback stops advance only while recon_pending is true (set by an allowed fallback call), and clear it.
       elif .phase=="explore" and $p.agent_type=="general-purpose" and .recon_pending==true then .explored=true | .recon_pending=false | .phase="plan"
       elif .phase=="verify" and $p.agent_type=="general-purpose" and .recon_pending==true then .recon_pending=false | .phase="grade"

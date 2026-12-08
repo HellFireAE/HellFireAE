@@ -665,6 +665,12 @@ setstate '.phase="plan" | .recon_pending=false | .planned=false'; chk 0 subagent
 setstate '.phase="plan" | .recon_pending=true | .planned=false | .explored=true'
 chk 0 subagent-stop "$(stop Explore '')"; assert '.phase == "plan" and (.planned|not) and .recon_pending == true'
 chk 0 subagent-stop "$(jq -c '.agent_id="child"' <<<"$(stop Explore '')")"; assert '.phase == "plan" and (.planned|not)'
+# B1: an Explore stop that changes phase clears recon_pending, so it cannot cross into plan or grade.
+setstate '.phase="explore" | .recon_pending=true | .explored=false | .planned=false'
+chk 0 subagent-stop "$(stop Explore '')"; assert '.phase == "plan" and .explored and .recon_pending == false'
+chk 0 subagent-stop "$(stop general-purpose '')"; assert '.phase == "plan" and (.planned|not) and .recon_pending == false'
+setstate '.phase="verify" | .recon_pending=true'
+chk 0 subagent-stop "$(stop Explore '')"; assert '.phase == "grade" and .recon_pending == false'
 start=$(date +%s%N); for i in {1..50}; do bash "$G" pretool <<<'{"session_id":"perf","tool_name":"Read"}' >/dev/null 2>&1; done; elapsed=$(( ($(date +%s%N)-start)/50/1000000 )); n=$((n+1)); [[ $elapsed -lt 50 ]] || { f=$((f+1)); echo "FAIL average ${elapsed}ms"; }
 echo "cases=$n fail=$f pretool_avg=${elapsed}ms"
 [[ $f -eq 0 ]]
