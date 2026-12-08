@@ -5,24 +5,21 @@
 # state router, track manager, git/PR owner; no source edits, no test runs (Bash test commands denied).
 # Agent/Task are gated by phase:
 #   explore: Explore(haiku) recon -> plan: Plan(opus) recon (main-thread, read-only; Teacher is NOT allowed here)
-#   -> execute: Student (general-purpose|claude, model haiku/sonnet/opus by strikes) -> verify: Explore(haiku)
-#   -> grade: Teacher (read-only, ends with a bare VERDICT line) -> done.
-#   Recon fallback (Gap B, main thread only): general-purpose(haiku) with READ-ONLY in the prompt is allowed in
-#   explore, verify and done (done restarts to explore) when Explore is unavailable; it sets recon_pending, and only
-#   a general-purpose stop with recon_pending advances explore -> plan or verify -> grade. READ-ONLY is a prompt convention, not a sandbox.
+#   -> execute: Student (logic only; general-purpose and claude are denied; model haiku/sonnet/opus by strikes) -> verify: Explore(haiku)
+#   -> grade: Teacher (action, read-only, ends with a bare VERDICT line) -> done.
 # 3 consecutive FAILs on one phase -> quarantine (all main-thread Agent/Task denied). Human recovery: reset.
 # Gap C: that quarantine also writes $ROUTER_STATE_DIR/quarantine/<sha256 of the canonical git root of the payload cwd>.json
 # (cwd itself outside git). A main-thread Agent/Task is denied while that marker exists, whatever the session state says;
 # session-start and init of a new state start in quarantine while it exists; a quarantined state is never overwritten by
 # session-start. Reset removes the cwd repo's marker first, then clears the session state from any cwd.
-# Child (subagent) callers: Agent/Task only for general-purpose|claude at or below the session grade (Gap A, read-only:
+# Child (subagent) callers: Agent/Task only for logic at or below the session grade (Gap A, read-only:
 # strikes 0 = haiku, 1 = sonnet, 2+ = opus; missing state = 0); Explore and Plan denied; git push/send-pack, remote mutation (git remote add|set-url|..., gh pr merge|close|create|review,
 # gh release create, gh api mutating methods or body flags without explicit -X GET, remote branch/ref deletion) and router reset|phase
 # denied (best-effort).
 # Quarantine is per plan_phase (set with 'router.sh phase [--session <sid>] <label>'): 3 consecutive FAILs on one label quarantine; changing label resets strikes.
 # Teacher calls (grade phase only) are refused unless the prompt contains READ-ONLY and neither --write nor
-# --background. Codex runs outside Claude hooks, so this guards against mistakes, not a sandbox.
-TEACHER_TYPE="codex:codex-rescue"
+# --background. READ-ONLY is a prompt convention (action.md), so this guards against mistakes, not a sandbox.
+TEACHER_TYPE="action"
 QUARANTINE_STRIKES=3
 # Command-position prefix: start of line or after ; & | ( or backtick, then optional wrappers and path.
 CMDPOS='(^|[;&|(`][[:space:]]*)([A-Za-z_][A-Za-z0-9_]*=[^[:space:]]*[[:space:]]+)*((env|exec|npx|bunx|sudo|ddev|bash|sh)[[:space:]]+)*([^[:space:];&|]*/)?'
@@ -77,7 +74,6 @@ split_segments() {
 command -v jq >/dev/null || deny 'jq missing'
 sub=${1:-}; state_dir=${ROUTER_STATE_DIR:-$HOME/.claude/state/router}
 label=${2:-}
-rr=false # set true only by the done -> explore recon fallback restart (pretool)
 qm=false # set true by pretool when the cwd repo has a quarantine marker (Gap C)
 if [[ $sub == phase || $sub == reset ]]; then
   # CLI usage: router.sh phase [--session <sid>] <label> | router.sh reset [--session <sid>].
@@ -105,9 +101,8 @@ else
 fi
 # Validate exactly one object.
 who=$(jq -er -s 'if length != 1 or (.[0]|type) != "object" then error("payload") elif (.[0].agent_id|type)=="string" and (.[0].agent_id|length)>0 then "child" else "main" end' <<<"$payload" 2>/dev/null) || deny 'bad payload'
-# Gap A (child Agent/Task, Phase 2): general-purpose|claude at or below the session grade. Phase-agnostic. Reads strikes
+# Gap A (child Agent/Task, Phase 2): logic at or below the session grade. Phase-agnostic. Reads strikes
 # read-only (no init, no write); a missing state file or session_id is strikes 0; unreadable state fails closed.
-# Never classified as the Gap B recon fallback (that rule is main-thread only).
 child_agent_gate() {
   local t m sid strikes rank want
   [[ $(jq -r '.tool_input|type' <<<"$payload") == object ]] || deny 'child Agent call needs an object tool_input'
@@ -116,8 +111,8 @@ child_agent_gate() {
   sid=$(jq -r 'if (.session_id|type)=="string" then .session_id else "" end' <<<"$payload")
   case $t in
     Explore|Plan) deny 'subagents may not call Explore or Plan; recon is main-thread only' ;;
-    general-purpose|claude) ;;
-    *) deny 'subagent Agent calls are limited to general-purpose or claude Students at or below the session grade (haiku, sonnet, opus)' ;;
+    logic) ;;
+    *) deny 'subagent Agent calls are limited to logic Students at or below the session grade (haiku, sonnet, opus)' ;;
   esac
   strikes=0
   if [[ $sid =~ ^[A-Za-z0-9_-]{1,128}$ && -f $state_dir/$sid.json ]]; then
@@ -192,7 +187,7 @@ fresh_to() {
   qkey
   if [[ -d $state_dir/quarantine ]]; then repo_lock; fi
   if [[ -e $qfile ]]; then ph=quarantine; st=$QUARANTINE_STRIKES; fi
-  jq -n --arg tier "$tier" --arg sid "$sid" --arg ph "$ph" --argjson st "$st" '{phase:$ph,explored:false,planned:false,executed:false,repo_tier:$tier,strikes:$st,plan_phase:"",recon_pending:false,session_id:$sid}' >"$1"
+  jq -n --arg tier "$tier" --arg sid "$sid" --arg ph "$ph" --argjson st "$st" '{phase:$ph,explored:false,planned:false,executed:false,repo_tier:$tier,strikes:$st,plan_phase:"",session_id:$sid}' >"$1"
 }
 # Only runs when the state is missing (never on the hot allow path). Releases a repo lock it took itself after the save.
 init_state() {
@@ -249,7 +244,7 @@ handback_verdict() {
   exec {fd}<&-
   return 0
 }
-valid='type == "object" and (.phase | IN("explore","plan","execute","verify","grade","done","quarantine")) and (.explored|type=="boolean") and (.planned|type=="boolean") and (.executed|type=="boolean") and (.repo_tier|type=="string") and (.session_id|type=="string") and (.strikes|type=="number" and . >= 0 and floor == .) and ((.plan_phase // "")|type=="string") and ((has("recon_pending")|not) or (.recon_pending|type=="boolean"))'
+valid='type == "object" and (.phase | IN("explore","plan","execute","verify","grade","done","quarantine")) and (.explored|type=="boolean") and (.planned|type=="boolean") and (.executed|type=="boolean") and (.repo_tier|type=="string") and (.session_id|type=="string") and (.strikes|type=="number" and . >= 0 and floor == .) and ((.plan_phase // "")|type=="string")'
 case $sub in
   session-start|reset|subagent-stop) ;;
   phase) [[ $label =~ ^[A-Za-z0-9._:-]{1,64}$ ]] || deny 'phase label must match [A-Za-z0-9._:-]{1,64}' ;;
@@ -264,25 +259,20 @@ case $sub in
     qkey; if [[ -e $qfile ]]; then qm=true; fi
     # Readers never acquire the lock after initialization.
     result=$(jq -er -s --arg teacher "$TEACHER_TYPE" --arg valid "$valid" --argjson qm "$qm" '
-      def readonly_fallback($i): ($i.subagent_type == "general-purpose") and ($i.model == "haiku") and (($i.prompt|type)=="string") and (($i.prompt|contains("READ-ONLY"))==true);
-      if length != 2 or (.[1] | (type != "object" or (.phase | IN("explore","plan","execute","verify","grade","done","quarantine")|not) or (.explored|type!="boolean") or (.planned|type!="boolean") or (.executed|type!="boolean") or (.repo_tier|type!="string") or (.session_id|type!="string") or (.strikes|type!="number" or . < 0 or floor != .) or ((.plan_phase // "")|type!="string") or (has("recon_pending") and (.recon_pending|type!="boolean")))) then error("state") else .[0] as $p | .[1] as $s |
+      if length != 2 or (.[1] | (type != "object" or (.phase | IN("explore","plan","execute","verify","grade","done","quarantine")|not) or (.explored|type!="boolean") or (.planned|type!="boolean") or (.executed|type!="boolean") or (.repo_tier|type!="string") or (.session_id|type!="string") or (.strikes|type!="number" or . < 0 or floor != .) or ((.plan_phase // "")|type!="string"))) then error("state") else .[0] as $p | .[1] as $s |
       if ($p.tool_name|type)!="string" then error("tool")
       elif ($p.tool_name | IN("Write","Edit","MultiEdit","NotebookEdit")) then "deny"
       elif ($p.tool_name | IN("Agent","Task")) then $p.tool_input as $i |
         if ($i|type)!="object" or $qm then "deny"
         elif $s.phase == "done" and $i.subagent_type == "Explore" and $i.model == "haiku" then "restart"
-        elif $s.phase == "done" and readonly_fallback($i) then "restart_recon"
-        elif ($s.phase == "explore" or $s.phase == "verify") and readonly_fallback($i) then "allow_recon"
         elif (($s.phase == "explore" or $s.phase == "verify") and $i.subagent_type == "Explore" and $i.model == "haiku")
-          or ($s.phase == "execute" and ($i.subagent_type | IN("general-purpose","claude")) and $i.model == (if $s.strikes == 0 then "haiku" elif $s.strikes == 1 then "sonnet" else "opus" end))
+          or ($s.phase == "execute" and $i.subagent_type == "logic" and $i.model == (if $s.strikes == 0 then "haiku" elif $s.strikes == 1 then "sonnet" else "opus" end))
           or ($s.phase == "plan" and $i.subagent_type == "Plan" and $i.model == "opus")
           or ($s.phase == "grade" and $i.subagent_type == $teacher and ($i.prompt|type)=="string" and ($i.prompt|contains("READ-ONLY")) and ($i.prompt|contains("--write")|not) and ($i.prompt|contains("--background")|not)) then "allow" else "deny" end
       else "allow" end end' <(printf '%s\n' "$payload") "$state" 2>/dev/null) || deny 'bad state or payload'
     case $result in
       allow) exit 0 ;;
       restart) sub=restart ;;
-      restart_recon) sub=restart; rr=true ;;
-      allow_recon) sub=recon ;;
       *) deny ;;
     esac ;;
   *) deny 'unknown subcommand' ;;
@@ -334,16 +324,13 @@ case $sub in
     if [[ -e $state ]] && jq -e -s 'length == 1 and (.[0].phase == "quarantine")' "$state" >/dev/null 2>&1; then exit 0; fi
     fresh_to "$tmp" || deny 'bad session' ;;
   restart)
-    # Another writer may have advanced the state since the lockless read. rr=true for the recon fallback restart.
-    jq -er -s --argjson r "$rr" '.[0] | if .phase == "done" then .phase="explore" | .explored=false | .planned=false | .executed=false | .strikes=0 | .recon_pending=$r else error("phase changed") end' "$state" >"$tmp" || deny 'restart' ;;
-  recon)
-    # Main-thread recon fallback allowed in explore or verify: set recon_pending under the lock.
-    jq -er -s '.[0] | if .phase == "explore" or .phase == "verify" then .recon_pending=true else error("phase changed") end' "$state" >"$tmp" || deny 'recon' ;;
+    # Another writer may have advanced the state since the lockless read.
+    jq -er -s '.[0] | if .phase == "done" then .phase="explore" | .explored=false | .planned=false | .executed=false | .strikes=0 else error("phase changed") end' "$state" >"$tmp" || deny 'restart' ;;
   phase)
     # Maintainer-callable. New label: strikes=0 and back to execute at Grade 1 (plan already exists). Same label: no-op.
     # Quarantine is never exited this way (human reset only). Gap C: refused while the cwd repo's marker exists.
     qkey; [[ ! -e $qfile ]] || deny 'quarantined: phase is refused while the repo marker exists; run reset from inside the repo'
-    jq -er -s --arg l "$label" '.[0] | if .phase=="quarantine" then error("quarantined") elif (.plan_phase // "")==$l then .recon_pending=false else .plan_phase=$l | .strikes=0 | .executed=false | .phase="execute" | .recon_pending=false end' "$state" >"$tmp" || deny 'phase (quarantined or bad state)' ;;
+    jq -er -s --arg l "$label" '.[0] | if .phase=="quarantine" then error("quarantined") elif (.plan_phase // "")==$l then . else .plan_phase=$l | .strikes=0 | .executed=false | .phase="execute" end' "$state" >"$tmp" || deny 'phase (quarantined or bad state)' ;;
   reset)
     # Gap C: the cwd repo's marker is removed FIRST; if that fails, deny before the state is touched (stays quarantined).
     # Lock order everywhere: session lock (fd 9, taken above) THEN repo lock (fd 8) so marker+state sequences are atomic per repo.
@@ -351,16 +338,13 @@ case $sub in
     rm -f -- "$qfile" || deny 'quarantine marker'
     [[ -e $state ]] || init_state
     jq -e -s "length == 1 and (.[0] | $valid)" "$state" >/dev/null 2>&1 || deny 'bad state'
-    jq -er -s '.[0] | .phase="explore" | .explored=false | .planned=false | .executed=false | .strikes=0 | .plan_phase="" | .recon_pending=false' "$state" >"$tmp" || deny 'reset' ;;
+    jq -er -s '.[0] | .phase="explore" | .explored=false | .planned=false | .executed=false | .strikes=0 | .plan_phase=""' "$state" >"$tmp" || deny 'reset' ;;
   subagent-stop)
     jq -er -s --argjson p "$payload" --arg teacher "$TEACHER_TYPE" --arg hv "$hv" '
       .[0] | if .phase=="explore" and $p.agent_type=="Explore" then .explored=true | .phase="plan"
       elif .phase=="plan" and $p.agent_type=="Plan" then .planned=true | .phase="execute"
-      elif .phase=="execute" and ($p.agent_type|IN("general-purpose","claude")) then .executed=true | .phase="verify"
+      elif .phase=="execute" and $p.agent_type=="logic" then .executed=true | .phase="verify"
       elif .phase=="verify" and $p.agent_type=="Explore" then .phase="grade"
-      # Recon fallback stops advance only while recon_pending is true (set by an allowed fallback call), and clear it.
-      elif .phase=="explore" and $p.agent_type=="general-purpose" and .recon_pending==true then .explored=true | .recon_pending=false | .phase="plan"
-      elif .phase=="verify" and $p.agent_type=="general-purpose" and .recon_pending==true then .recon_pending=false | .phase="grade"
       elif .phase=="grade" and $p.agent_type==$teacher then
         # Verdict = last non-blank line (blank = empty or whitespace-only); only one trailing CR stripped; exact match.
         # When that line is not a VERDICT line, the validated transcript token ($hv: PASS, FAIL or empty) is used instead.

@@ -1,13 +1,12 @@
 #!/usr/bin/env bash
 # PreToolUse (matcher: Agent). Phase-agnostic allowlist: compas.sh enforces phase and the Student model ladder per track.
-# Teacher (Codex) is allowed only when its plugin is installed. Unknown plugin cache state fails closed; confirmed absence
-# denies the Codex Teacher. Explore and Plan are main-thread recon only (ADR 0018): denied when the caller is a subagent.
-# Subagent Agent/Task calls: general-purpose|claude with model at or below the grade (spec Requirement 10).
+# Teacher (action) is allowed always. Explore and Plan are main-thread recon only (ADR 0018): denied when the caller is a subagent.
+# Subagent Agent/Task calls: logic with model at or below the grade (spec Requirement 10).
 # Default (compas) mode: the grade is the strikes of the child's own track entry in $COMPAS_STATE_DIR/<session_id>.json.
 # The track is the transcript label of transcript_path (compas.sh transcript-label), and a labelled prompt must name the same
 # track and sit in execute. COMPAS_LEGACY exactly 1 selects the legacy behaviour (agent-gate.sh): the grade is the strikes
 # in $ROUTER_STATE_DIR/<session_id>.json, read-only; missing = 0. Main-thread decisions are the same in both modes.
-child_deny() { echo "agent-gate: ${1:-denied}. Subagent Agent/Task calls are allowed only for general-purpose or claude with model haiku, sonnet or opus, at or below the session grade (strikes 0 = haiku, 1 = sonnet, 2+ = opus)." >&2; exit 2; }
+child_deny() { echo "agent-gate: ${1:-denied}. Subagent Agent/Task calls are allowed only for logic with model haiku, sonnet or opus, at or below the session grade (strikes 0 = haiku, 1 = sonnet, 2+ = opus)." >&2; exit 2; }
 # track_deny LABEL REASON: the ONE builder of every TRACK denial in this gate (spec Requirements 3 and 4). LABEL is the
 # resolved transcript or prompt label, or empty (printed as (unresolved)). Every denial names TRACK: <label>, the reason and
 # the known labels of the payload session (none when the id is invalid or there is no valid compas state). Re-gate 10.
@@ -37,7 +36,7 @@ child_gate() {
     jget sid 'if (.session_id|type)=="string" then .session_id else "" end'
   fi
   case $t in
-    general-purpose|claude) ;;
+    logic) ;;
     *) cdeny "subagent type not allowed" ;;
   esac
   case $m in haiku) want=0 ;; sonnet) want=1 ;; opus) want=2 ;; *) cdeny "subagent model must be haiku, sonnet or opus" ;; esac
@@ -97,7 +96,7 @@ compas_rank() {
   grade_out=$strikes
   grade_L=$L
 }
-deny() { echo "agent-gate: ${1:-denied}. Allowed: main thread Agent(Explore, haiku) and Agent(Plan, opus) for recon, or Agent(general-purpose, haiku) with READ-ONLY in the prompt as recon fallback (explore, verify, done); Agent(codex:codex-rescue) as read-only Teacher; Agent(general-purpose|claude) with model haiku, sonnet or opus as Student. Subagents may not call Explore or Plan." >&2; exit 2; }
+deny() { echo "agent-gate: ${1:-denied}. Allowed: main thread Agent(Explore, haiku) and Agent(Plan, opus) for recon; Agent(action) as read-only Teacher; Agent(logic) with model haiku, sonnet or opus as Student. Subagents may not call Explore or Plan." >&2; exit 2; }
 command -v jq >/dev/null || deny "jq missing"
 router_dir=${ROUTER_STATE_DIR:-$HOME/.claude/state/router}
 COMPAS_STATE_DIR=${COMPAS_STATE_DIR:-$HOME/.claude/state/compas}
@@ -160,18 +159,6 @@ if ((!legacy_mode)) && [[ -n ${payload//[[:space:]]/} ]]; then
     [[ $lab0 =~ $re && ${lab0#TRACK: } != . && ${lab0#TRACK: } != .. ]] || track_deny '' 'the TRACK marker must be exactly TRACK: <label>'
   fi
 fi
-codex_installed() {
-  if [[ -n ${CODEX_PLUGIN_DIR:-} ]]; then
-    [[ -d $CODEX_PLUGIN_DIR ]]
-  else
-    local dir root=${AGENT_GATE_PLUGIN_ROOT:-$HOME/.claude/plugins/cache}
-    [[ -d $root && -r $root && -x $root ]] || return 2
-    for dir in "$root"/*/codex; do
-      [[ -d $dir ]] && return 0
-    done
-    return 1
-  fi
-}
 choice=$(jq -er -s '
   if length != 1 or (.[0] | type) != "object" then error("bad payload")
   elif (.[0].agent_id | type) == "string" and (.[0].agent_id | length) > 0 then
@@ -179,14 +166,13 @@ choice=$(jq -er -s '
   elif (.[0].tool_input | type) != "object" then error("bad tool_input")
   else .[0].tool_input as $input |
     if $input.subagent_type == "Explore" or $input.subagent_type == "Plan" then "always"
-    elif $input.subagent_type == "codex:codex-rescue" then "codex"
-    elif ($input.subagent_type | IN("general-purpose","claude")) and ($input.model | IN("haiku","sonnet","opus")) then "always"
+    elif $input.subagent_type == "action" then "always"
+    elif ($input.subagent_type == "logic") and ($input.model | IN("haiku","sonnet","opus")) then "always"
     else "deny" end
   end' <<<"$payload" 2>/dev/null) || { ((legacy_mode)) && deny "bad payload"; track_deny '' "bad payload: the Agent call could not be classified"; }
 case $choice in
   always) exit 0 ;;
   child) child_gate; exit 0 ;;
   child_recon) if ((legacy_mode)); then deny "subagent may not call Explore or Plan"; else track_deny '' "subagent may not call Explore or Plan"; fi ;;
-  codex) codex_installed && exit 0; deny "Codex plugin unavailable" ;;
   *) deny "agent type or model not allowed" ;;
 esac

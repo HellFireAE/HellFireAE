@@ -21,39 +21,39 @@ chk 0 session-start '{"session_id":"s1"}'
 assert '.phase == "explore" and .explored == false and .planned == false and .executed == false and .strikes == 0 and .repo_tier == "unknown" and .session_id == "s1"'
 # Explore, then Plan, then Student execute, then Explore verify, then Teacher grade.
 chk 0 subagent-stop "$(stop Plan '')"; assert '.phase == "explore"'
-chk 0 subagent-stop "$(stop codex:codex-rescue '')"; assert '.phase == "explore"'
+chk 0 subagent-stop "$(stop action '')"; assert '.phase == "explore"'
 chk 0 subagent-stop "$(stop Explore '')"; assert '.phase == "plan" and .explored'
 chk 0 subagent-stop "$(stop Explore '')"; assert '.phase == "plan"'
-chk 0 subagent-stop "$(stop codex:codex-rescue '')"; assert '.phase == "plan" and (.planned|not)'
+chk 0 subagent-stop "$(stop action '')"; assert '.phase == "plan" and (.planned|not)'
 chk 0 subagent-stop "$(stop Plan '')"; assert '.phase == "execute" and .planned'
-chk 0 subagent-stop "$(stop codex:codex-rescue '')"; assert '.phase == "execute" and (.executed|not)'
-chk 0 subagent-stop "$(stop general-purpose '')"; assert '.phase == "verify" and .executed'
+chk 0 subagent-stop "$(stop action '')"; assert '.phase == "execute" and (.executed|not)'
+chk 0 subagent-stop "$(stop logic '')"; assert '.phase == "verify" and .executed'
 chk 0 subagent-stop "$(stop Explore '')"; assert '.phase == "grade"'
 chk 0 subagent-stop "$(stop Plan '')"; assert '.phase == "grade"'
-chk 0 subagent-stop "$(stop codex:codex-rescue '')"; assert '.phase == "grade"'
-chk 0 subagent-stop "$(stop codex:codex-rescue 'VERDICT: FAIL')"; assert '.phase == "execute" and (.executed|not) and .strikes == 1'
-setstate '.phase="grade" | .executed=true | .strikes=1'; chk 0 subagent-stop "$(stop codex:codex-rescue 'VERDICT: FAIL')"; assert '.phase == "execute" and .strikes == 2 and (.executed|not)'
-setstate '.phase="grade" | .strikes=2'; chk 0 subagent-stop "$(stop codex:codex-rescue 'VERDICT: PASS')"; assert '.phase == "done" and .strikes == 0'
+chk 0 subagent-stop "$(stop action '')"; assert '.phase == "grade"'
+chk 0 subagent-stop "$(stop action 'VERDICT: FAIL')"; assert '.phase == "execute" and (.executed|not) and .strikes == 1'
+setstate '.phase="grade" | .executed=true | .strikes=1'; chk 0 subagent-stop "$(stop action 'VERDICT: FAIL')"; assert '.phase == "execute" and .strikes == 2 and (.executed|not)'
+setstate '.phase="grade" | .strikes=2'; chk 0 subagent-stop "$(stop action 'VERDICT: PASS')"; assert '.phase == "done" and .strikes == 0'
 # Quarantine: 3 consecutive FAILs on one phase halt the cycle; PASS clears strikes before that.
-setstate '.phase="grade" | .strikes=0'; chk 0 subagent-stop "$(stop codex:codex-rescue 'VERDICT: FAIL')"; assert '.phase == "execute" and .strikes == 1'
-setstate '.phase="grade" | .strikes=1 | .executed=true'; chk 0 subagent-stop "$(stop codex:codex-rescue 'VERDICT: FAIL')"; assert '.phase == "execute" and .strikes == 2'
-setstate '.phase="grade" | .strikes=2 | .executed=true'; chk 0 subagent-stop "$(stop codex:codex-rescue 'VERDICT: FAIL')"; assert '.phase == "quarantine" and .strikes == 3 and (.executed|not)'
-chk 2 pretool "$(agent Explore haiku)"; chk 2 pretool "$(agent Plan opus)"; chk 2 pretool "$(agent codex:codex-rescue haiku 'READ-ONLY review --wait')"
+setstate '.phase="grade" | .strikes=0'; chk 0 subagent-stop "$(stop action 'VERDICT: FAIL')"; assert '.phase == "execute" and .strikes == 1'
+setstate '.phase="grade" | .strikes=1 | .executed=true'; chk 0 subagent-stop "$(stop action 'VERDICT: FAIL')"; assert '.phase == "execute" and .strikes == 2'
+setstate '.phase="grade" | .strikes=2 | .executed=true'; chk 0 subagent-stop "$(stop action 'VERDICT: FAIL')"; assert '.phase == "quarantine" and .strikes == 3 and (.executed|not)'
+chk 2 pretool "$(agent Explore haiku)"; chk 2 pretool "$(agent Plan opus)"; chk 2 pretool "$(agent action haiku 'READ-ONLY review')"
 chk 2 pretool "$(agent general-purpose opus)"; chk 2 pretool "$(agent claude haiku)"
 chk 0 pretool "$(bashpayload 'git status')"; chk 2 pretool '{"tool_name":"Write"}'
-chk 0 subagent-stop "$(stop codex:codex-rescue 'VERDICT: FAIL')"; assert '.phase == "quarantine" and .strikes == 3'
+chk 0 subagent-stop "$(stop action 'VERDICT: FAIL')"; assert '.phase == "quarantine" and .strikes == 3'
 chk 0 reset '{}'; assert '.phase == "explore" and .strikes == 0 and (.executed|not)'
 setstate '.phase="quarantine" | .strikes=3'; chk 0 reset '{}'; assert '.phase == "explore" and .strikes == 0'
-setstate '.phase="grade" | .strikes=0'; chk 0 subagent-stop "$(stop codex:codex-rescue 'VERDICT: FAIL')"; setstate '.phase="grade"'; chk 0 subagent-stop "$(stop codex:codex-rescue 'VERDICT: PASS')"; assert '.phase == "done" and .strikes == 0'
-setstate '.phase="plan" | .planned=false | .explored=true'; chk 0 subagent-stop "$(stop codex:codex-rescue '')"; assert '.phase == "plan" and (.planned|not)'
+setstate '.phase="grade" | .strikes=0'; chk 0 subagent-stop "$(stop action 'VERDICT: FAIL')"; setstate '.phase="grade"'; chk 0 subagent-stop "$(stop action 'VERDICT: PASS')"; assert '.phase == "done" and .strikes == 0'
+setstate '.phase="plan" | .planned=false | .explored=true'; chk 0 subagent-stop "$(stop action '')"; assert '.phase == "plan" and (.planned|not)'
 setstate '.phase="plan" | .planned=false | .explored=true'; chk 0 pretool "$(agent Plan opus)"; assert '.phase == "plan"'
-chk 2 pretool "$(agent codex:codex-rescue haiku 'READ-ONLY review --wait')"
+chk 2 pretool "$(agent action haiku 'READ-ONLY review')"
 setstate '.phase="explore"'
-setstate '.phase="grade" | .strikes=0'; chk 0 subagent-stop "$(stop codex:codex-rescue $'VERDICT: PASS\nVERDICT: FAIL')"; assert '.phase == "execute" and .strikes == 1'
-setstate '.phase="grade" | .strikes=0'; chk 0 subagent-stop "$(stop codex:codex-rescue 'Emit VERDICT: PASS or VERDICT: FAIL')"; assert '.phase == "grade" and .strikes == 0'
+setstate '.phase="grade" | .strikes=0'; chk 0 subagent-stop "$(stop action $'VERDICT: PASS\nVERDICT: FAIL')"; assert '.phase == "execute" and .strikes == 1'
+setstate '.phase="grade" | .strikes=0'; chk 0 subagent-stop "$(stop action 'Emit VERDICT: PASS or VERDICT: FAIL')"; assert '.phase == "grade" and .strikes == 0'
 setstate '.phase="grade" | .strikes=0'; chk 0 subagent-stop "$(stop Plan 'VERDICT: PASS')"; assert '.phase == "grade"'
-setstate '.phase="grade" | .strikes=0'; chk 0 subagent-stop "$(stop codex:codex-rescue $'notes\n**VERDICT: PASS**')"; assert '.phase == "grade" and .strikes == 0'
-V() { setstate '.phase="grade" | .strikes=0'; chk 0 subagent-stop "$(stop codex:codex-rescue "$1")"; }
+setstate '.phase="grade" | .strikes=0'; chk 0 subagent-stop "$(stop action $'notes\n**VERDICT: PASS**')"; assert '.phase == "grade" and .strikes == 0'
+V() { setstate '.phase="grade" | .strikes=0'; chk 0 subagent-stop "$(stop action "$1")"; }
 V $'VERDICT: PASS\nmore text'; assert '.phase == "grade" and .strikes == 0'
 V $'VERDICT: FAIL\n'; assert '.phase == "execute" and .strikes == 1'
 V $'x\nVERDICT: FAIL\nVERDICT: PASS'; assert '.phase == "done"'
@@ -64,10 +64,10 @@ V 'VERDICT: PASS'; assert '.phase == "done"'
 for v in '  VERDICT: PASS' 'VERDICT: PASS  ' 'VERDICT: FAIL ' $'\tVERDICT: PASS' $'VERDICT: PASS\t' $'VERDICT: PASS\r\r'; do
   V "$v"; assert '.phase == "grade" and .strikes == 0'
 done
-setstate '.phase="grade" | .strikes=0'; chk 0 subagent-stop '{"session_id":"s1","agent_type":"codex:codex-rescue","last_assistant_message":5}'; assert '.phase == "grade" and .strikes == 0'
+setstate '.phase="grade" | .strikes=0'; chk 0 subagent-stop '{"session_id":"s1","agent_type":"action","last_assistant_message":5}'; assert '.phase == "grade" and .strikes == 0'
 setstate '.phase="done"'; chk 0 pretool "$(agent Explore haiku)"; assert '.phase == "explore" and (.explored|not) and (.planned|not) and .strikes == 0'
 for phase in explore plan execute verify grade done quarantine; do
-  for type in Explore Plan codex:codex-rescue general-purpose claude wrong; do
+  for type in Explore Plan action logic general-purpose claude wrong; do
     for model in haiku sonnet opus; do
       for strikes in 0 1 2 3; do
         setstate ".phase=\"$phase\" | .strikes=$strikes"
@@ -75,8 +75,8 @@ for phase in explore plan execute verify grade done quarantine; do
         case "$phase:$type" in
           explore:Explore|verify:Explore|done:Explore) [[ $model == haiku ]] && exp=0 ;;
           plan:Plan) [[ $model == opus ]] && exp=0 ;;
-          grade:codex:codex-rescue) exp=0; tp='READ-ONLY review --wait' ;;
-          execute:general-purpose|execute:claude)
+          grade:action) exp=0; tp='READ-ONLY review' ;;
+          execute:logic)
             case "$strikes:$model" in 0:haiku|1:sonnet|2:opus|3:opus) exp=0 ;; esac ;;
         esac
         chk "$exp" pretool "$(agent "$type" "$model" "$tp")"
@@ -85,15 +85,15 @@ for phase in explore plan execute verify grade done quarantine; do
   done
 done
 setstate '.phase="grade"'
-chk 0 pretool "$(agent codex:codex-rescue haiku 'READ-ONLY review --wait')"
-chk 2 pretool "$(agent codex:codex-rescue haiku 'review --wait')"
-chk 2 pretool "$(agent codex:codex-rescue haiku 'read-only review')"
-chk 2 pretool "$(agent codex:codex-rescue haiku 'READ-ONLY review --write')"
-chk 2 pretool "$(agent codex:codex-rescue haiku 'READ-ONLY review --background')"
-chk 2 pretool "$(agent codex:codex-rescue haiku)"
-chk 2 pretool '{"tool_name":"Agent","tool_input":{"subagent_type":"codex:codex-rescue","model":"haiku","prompt":5}}'
-chk 0 pretool "$(agent codex:codex-rescue haiku $'review the diff\nREAD-ONLY --wait')"
-chk 2 pretool "$(agent codex:codex-rescue haiku $'READ-ONLY review\n--write')"
+chk 0 pretool "$(agent action haiku 'READ-ONLY review')"
+chk 2 pretool "$(agent action haiku 'review')"
+chk 2 pretool "$(agent action haiku 'read-only review')"
+chk 2 pretool "$(agent action haiku 'READ-ONLY review --write')"
+chk 2 pretool "$(agent action haiku 'READ-ONLY review --background')"
+chk 2 pretool "$(agent action haiku)"
+chk 2 pretool '{"tool_name":"Agent","tool_input":{"subagent_type":"action","model":"haiku","prompt":5}}'
+chk 0 pretool "$(agent action haiku $'review the diff\nREAD-ONLY')"
+chk 2 pretool "$(agent action haiku $'READ-ONLY review\n--write')"
 for tool in Write Edit MultiEdit NotebookEdit; do chk 2 pretool "{\"tool_name\":\"$tool\"}"; done
 # Main thread Bash is ungated, whatever the phase or flags.
 for flags in '.explored=false | .planned=false' '.explored=true | .planned=true'; do
@@ -118,7 +118,7 @@ done
 for cmd in 'bash config/.claude/hooks/router.test.sh' 'npm test' 'pytest'; do chk 0 pretool "$(childbash "$cmd")"; done
 childagent() { jq -nc --arg t "$1" '{agent_id:"child",tool_name:"Agent",tool_input:{subagent_type:$t,model:"haiku"}}'; }
 for t in Explore Plan; do chk 2 pretool "$(childagent "$t")"; done
-chk 0 pretool "$(childagent general-purpose)"
+chk 2 pretool "$(childagent general-purpose)"; chk 2 pretool "$(childagent claude)"; chk 0 pretool "$(childagent logic)"
 chk 2 pretool '{"agent_id":"child","tool_name":"Task","tool_input":{"subagent_type":"Plan"}}'
 # Subagent (child) Bash: git push and send-pack denied; everything else allowed.
 for cmd in 'git push' 'git push origin HEAD' '/usr/bin/git push' 'git -C repo push' 'git -c a=b push' 'git --no-pager push' 'cd x && git push' 'echo $(git push)' 'x;git push' 'git send-pack' $'ls\ngit push'; do
@@ -147,7 +147,7 @@ for cmd in 'bash compas.sh resetx' 'echo compas.sh' 'grep -n reset compas.sh'; d
 for cmd in 'bash config/.claude/hooks/router.sh phase phase-2' 'router.sh phase p1'; do chk 0 pretool "$(bashpayload "$cmd")"; done
 chk 2 phase '{}'; chk 2 phase '{"session_id":"s1"}'
 rc=0; bash "$G" phase "bad label" <<<'{"session_id":"s1"}' >/dev/null 2>&1 || rc=$?; n=$((n+1)); [[ $rc == 2 ]] || { f=$((f+1)); echo "FAIL bad label rc=$rc"; }
-FAILG() { setstate '.phase="grade"'; chk 0 subagent-stop "$(stop codex:codex-rescue 'VERDICT: FAIL')"; }
+FAILG() { setstate '.phase="grade"'; chk 0 subagent-stop "$(stop action 'VERDICT: FAIL')"; }
 PH() { local rc=0; bash "$G" phase "$1" <<<'{"session_id":"s1"}' >/dev/null 2>&1 || rc=$?; n=$((n+1)); [[ $rc == "${2:-0}" ]] || { f=$((f+1)); echo "FAIL phase $1 rc=$rc"; }; }
 chk 0 reset '{}'; assert '.plan_phase == ""'
 PH phase-1; assert '.plan_phase == "phase-1" and .strikes == 0 and .phase == "execute" and (.executed|not)'
@@ -157,14 +157,14 @@ FAILG; assert '.strikes == 2'
 PH phase-2; assert '.plan_phase == "phase-2" and .strikes == 0 and .phase == "execute"'
 FAILG; assert '.strikes == 1'; FAILG; assert '.strikes == 2'; FAILG; assert '.phase == "quarantine" and .strikes == 3 and .plan_phase == "phase-2"'
 PH phase-3 2; assert '.phase == "quarantine" and .plan_phase == "phase-2" and .strikes == 3'
-setstate '.phase="grade" | .strikes=2'; chk 0 subagent-stop "$(stop codex:codex-rescue 'VERDICT: PASS')"; assert '.phase == "done" and .strikes == 0 and .plan_phase == "phase-2"'
+setstate '.phase="grade" | .strikes=2'; chk 0 subagent-stop "$(stop action 'VERDICT: PASS')"; assert '.phase == "done" and .strikes == 0 and .plan_phase == "phase-2"'
 # Failures across a phase boundary do not accumulate.
 chk 0 reset '{}'; PH a; FAILG; FAILG; PH b; FAILG; FAILG; assert '.phase == "execute" and .strikes == 2 and .plan_phase == "b"'
 # Backward compatibility: state without plan_phase is valid.
-setstate 'del(.plan_phase) | .phase="grade" | .strikes=0'; chk 0 subagent-stop "$(stop codex:codex-rescue 'VERDICT: FAIL')"; assert '.strikes == 1'
-chk 0 pretool "$(agent general-purpose sonnet)"
+setstate 'del(.plan_phase) | .phase="grade" | .strikes=0'; chk 0 subagent-stop "$(stop action 'VERDICT: FAIL')"; assert '.strikes == 1'
+chk 0 pretool "$(agent logic sonnet)"
 PH c; assert '.plan_phase == "c" and .strikes == 0'
-setstate '.plan_phase=5'; chk 2 pretool "$(agent general-purpose haiku)"
+setstate '.plan_phase=5'; chk 2 pretool "$(agent logic haiku)"
 setstate '.plan_phase="c" | .phase="explore"'
 # Child gh api: body flags imply POST unless -X/--method GET is explicit.
 for cmd in 'gh api repos/o/r/issues -f title=x' 'gh api repos/o/r/issues -F n=1' 'gh api repos/o/r --field a=b' 'gh api repos/o/r --raw-field a=b' 'gh api repos/o/r --input body.json' 'gh api repos/o/r --input=body.json' 'gh api repos/o/r -ftitle=x' 'gh api graphql -f query=x' 'ls; gh api x -f a=b' 'gh api -X GET x; gh api y -f a=b' 'gh api x -F a=1 && echo -x get'; do
@@ -212,51 +212,23 @@ chk 0 subagent-stop '{"agent_id":"child","agent_type":"Explore"}'; assert '.phas
 chk 0 reset '{}'; assert '.phase == "explore" and .strikes == 0'
 for i in {1..20}; do bash "$G" subagent-stop <<<"$(stop Explore '')" >/dev/null 2>&1 & done; wait
 assert '.phase == "plan" and .explored'
-# Gap B (main thread only): READ-ONLY general-purpose haiku recon fallback for explore, verify and done.
-fb() { jq -nc --arg p "${1-}" '{tool_name:"Agent",tool_input:{subagent_type:"general-purpose",model:"haiku",prompt:$p}}'; }
-FB='READ-ONLY recon: list the hook files'
-for ph in explore verify; do
-  setstate ".phase=\"$ph\" | .recon_pending=false | .strikes=0"; chk 0 pretool "$(fb "$FB")"; assert ".phase == \"$ph\" and .recon_pending == true"
-done
-setstate '.phase="done" | .explored=true | .planned=true | .executed=true | .strikes=2 | .recon_pending=false'
-chk 0 pretool "$(fb "$FB")"; assert '.phase == "explore" and (.explored|not) and (.planned|not) and (.executed|not) and .strikes == 0 and .recon_pending == true'
-# Recon stop advances explore -> plan under recon_pending, and clears it.
-chk 0 subagent-stop "$(stop general-purpose '')"; assert '.phase == "plan" and .recon_pending == false'
-# Fallback without READ-ONLY, with another model, or in plan, grade and quarantine: denied, no state change.
+# general-purpose and claude are denied everywhere (no alias for logic); no READ-ONLY recon fallback exists.
 for ph in explore verify done; do
-  setstate ".phase=\"$ph\" | .recon_pending=false"
-  chk 2 pretool "$(fb 'review the hooks')"; chk 2 pretool "$(fb 'read-only recon')"
-  chk 2 pretool "$(jq -nc --arg p "$FB" '{tool_name:"Agent",tool_input:{subagent_type:"general-purpose",model:"sonnet",prompt:$p}}')"
-  chk 2 pretool "$(jq -nc --arg p "$FB" '{tool_name:"Agent",tool_input:{subagent_type:"general-purpose",model:"opus",prompt:$p}}')"
-  chk 2 pretool "$(jq -nc --arg p "$FB" '{tool_name:"Agent",tool_input:{subagent_type:"general-purpose",prompt:$p}}')"
-  assert '.recon_pending == false'
+  setstate ".phase=\"$ph\" | .strikes=0"
+  for t in general-purpose claude; do chk 2 pretool "$(agent $t haiku 'READ-ONLY recon: list the hook files')"; done
+  assert ".phase == \"$ph\""
 done
-for ph in plan grade quarantine; do
-  setstate ".phase=\"$ph\" | .recon_pending=false | .strikes=0"; chk 2 pretool "$(fb "$FB")"; assert ".phase == \"$ph\" and .recon_pending == false"
-done
-# Recon stop without recon_pending does not advance explore or verify; execute -> verify is unchanged and ignores recon_pending.
-setstate '.phase="explore" | .recon_pending=false'; chk 0 subagent-stop "$(stop general-purpose '')"; assert '.phase == "explore"'
-setstate '.phase="verify" | .recon_pending=false'; chk 0 subagent-stop "$(stop general-purpose '')"; assert '.phase == "verify"'
-setstate '.phase="verify" | .recon_pending=true'; chk 0 subagent-stop "$(stop general-purpose '')"; assert '.phase == "grade" and .recon_pending == false'
-setstate '.phase="execute" | .executed=false | .recon_pending=true'; chk 0 subagent-stop "$(stop general-purpose '')"; assert '.phase == "verify" and .executed and .recon_pending == true'
-setstate '.phase="execute" | .executed=false | .recon_pending=false'; chk 0 subagent-stop "$(stop general-purpose '')"; assert '.phase == "verify" and .executed'
-# A Plan stop in explore does not advance, even with recon_pending true.
-setstate '.phase="explore" | .recon_pending=true'; chk 0 subagent-stop "$(stop Plan '')"; assert '.phase == "explore" and .recon_pending == true'
-# Child fallback-shaped call: no state change, no recon_pending, no restart (child Agent calls never set state).
-for ph in explore verify done; do
-  setstate ".phase=\"$ph\" | .recon_pending=false | .explored=false | .planned=false | .executed=false | .strikes=0"
-  before=$(cat "$ROUTER_STATE_DIR/s1.json")
-  chk 0 pretool '{"agent_id":"child","tool_name":"Agent","tool_input":{"subagent_type":"general-purpose","model":"haiku","prompt":"READ-ONLY recon"}}'
-  n=$((n+1)); [[ $(cat "$ROUTER_STATE_DIR/s1.json") == "$before" ]] || { f=$((f+1)); echo "FAIL child fallback changed state in $ph"; }
-done
-# Gap A (child callers only, Phase 2): child Agent/Task allowed only for general-purpose|claude with model at or below
+setstate '.phase="execute" | .executed=false'; chk 0 subagent-stop "$(stop logic '')"; assert '.phase == "verify" and .executed'
+setstate '.phase="execute" | .executed=false'; chk 0 subagent-stop "$(stop general-purpose '')"; assert '.phase == "execute" and (.executed|not)'
+setstate '.phase="explore"'; chk 0 subagent-stop "$(stop logic '')"; assert '.phase == "explore"'
+# Gap A (child callers only, Phase 2): child Agent/Task allowed only for logic with model at or below
 # the grade (strikes 0 = haiku, 1 = sonnet, 2+ = opus). Phase-agnostic. Child calls write no state and never take the Gap B path.
 childagent2() { # type model|<none> [prompt]
   jq -nc --arg t "$1" --arg m "$2" --arg p "${3-}" '{agent_id:"child",tool_name:"Agent",tool_input:({subagent_type:$t} + (if $m=="<none>" then {} else {model:$m} end) + (if $p=="" then {} else {prompt:$p} end))}'
 }
 gradeok() { # expected rc for a child Agent call: type model strikes
   local t=$1 m=$2 s=$3 r=9 g
-  if [[ $t == general-purpose || $t == claude ]]; then
+  if [[ $t == logic ]]; then
     case $m in haiku) r=0 ;; sonnet) r=1 ;; opus) r=2 ;; esac
     g=$((s > 2 ? 2 : s))
     if ((r <= g)); then echo 0; return; fi
@@ -270,9 +242,9 @@ rawchk() { # expected rc for a payload with no session_id injection
 }
 for ph in explore execute grade done; do
   for strikes in 0 1 2 3; do
-    for type in Explore Plan codex:codex-rescue general-purpose claude wrong; do
+    for type in Explore Plan action logic general-purpose claude wrong; do
       for model in haiku sonnet opus unknown; do
-        setstate ".phase=\"$ph\" | .strikes=$strikes | .recon_pending=false"
+        setstate ".phase=\"$ph\" | .strikes=$strikes"
         before=$(cat "$ROUTER_STATE_DIR/s1.json")
         chk "$(gradeok "$type" "$model" "$strikes")" pretool "$(childagent2 "$type" "$model")"
         n=$((n+1)); [[ $(cat "$ROUTER_STATE_DIR/s1.json") == "$before" ]] || { f=$((f+1)); echo "FAIL child Gap A changed state ($ph $type $model strikes=$strikes)"; }
@@ -281,56 +253,37 @@ for ph in explore execute grade done; do
   done
 done
 # No model, and the Teacher type, are denied for children whatever the grade.
-setstate '.phase="grade" | .strikes=3 | .recon_pending=false'
+setstate '.phase="grade" | .strikes=3'
 chk 2 pretool "$(childagent2 general-purpose '<none>')"
 chk 2 pretool "$(childagent2 claude '<none>')"
-chk 2 pretool "$(childagent2 codex:codex-rescue haiku 'READ-ONLY review --wait')"
+chk 2 pretool "$(childagent2 logic '<none>')"
+chk 2 pretool "$(childagent2 action haiku 'READ-ONLY review')"
 chk 2 pretool "$(childagent2 general-purpose '')"
-# Child fallback-shaped calls (general-purpose + haiku + READ-ONLY) are decided by Gap A only: allowed at grade with no state change.
-FBP='READ-ONLY recon: list the hook files'
-for ph in explore verify done; do
-  setstate ".phase=\"$ph\" | .strikes=0 | .recon_pending=false | .explored=false | .planned=false | .executed=false"
-  before=$(cat "$ROUTER_STATE_DIR/s1.json")
-  chk 0 pretool "$(childagent2 general-purpose haiku "$FBP")"
-  n=$((n+1)); [[ $(cat "$ROUTER_STATE_DIR/s1.json") == "$before" ]] || { f=$((f+1)); echo "FAIL child fallback state change in $ph"; }
-done
-setstate '.phase="done" | .strikes=2 | .recon_pending=false | .explored=true | .planned=true | .executed=true'
-before=$(cat "$ROUTER_STATE_DIR/s1.json")
-chk 0 pretool "$(childagent2 general-purpose haiku "$FBP")"
-n=$((n+1)); [[ $(cat "$ROUTER_STATE_DIR/s1.json") == "$before" ]] || { f=$((f+1)); echo "FAIL child fallback restarted done"; }
-# Above grade or without a model, the same shape is denied by Gap A (not by the Gap B fallback rule).
-setstate '.phase="explore" | .strikes=0 | .recon_pending=false'
-chk 2 pretool "$(childagent2 general-purpose sonnet "$FBP")"
-chk 2 pretool "$(childagent2 general-purpose opus "$FBP")"
-chk 2 pretool "$(childagent2 general-purpose '<none>' "$FBP")"
-assert '.phase == "explore" and .recon_pending == false and .strikes == 0'
 # Session state: no session_id or a missing state file means strikes 0 (haiku only) and writes nothing.
-rawchk 0 '{"agent_id":"child","tool_name":"Agent","tool_input":{"subagent_type":"general-purpose","model":"haiku"}}'
+rawchk 0 '{"agent_id":"child","tool_name":"Agent","tool_input":{"subagent_type":"logic","model":"haiku"}}'
 rawchk 2 '{"agent_id":"child","tool_name":"Agent","tool_input":{"subagent_type":"general-purpose","model":"sonnet"}}'
 rm -f "$ROUTER_STATE_DIR/childnew.json"
-rawchk 0 '{"session_id":"childnew","agent_id":"child","tool_name":"Agent","tool_input":{"subagent_type":"general-purpose","model":"haiku"}}'
+rawchk 0 '{"session_id":"childnew","agent_id":"child","tool_name":"Agent","tool_input":{"subagent_type":"logic","model":"haiku"}}'
 n=$((n+1)); [[ ! -e $ROUTER_STATE_DIR/childnew.json ]] || { f=$((f+1)); echo "FAIL child call created state"; }
 rawchk 2 '{"session_id":"childnew","agent_id":"child","tool_name":"Agent","tool_input":{"subagent_type":"general-purpose","model":"sonnet"}}'
 n=$((n+1)); [[ ! -e $ROUTER_STATE_DIR/childnew.json ]] || { f=$((f+1)); echo "FAIL child call created state (sonnet)"; }
 # Malformed state is denied (fail closed); an invalid session id is treated as missing (strikes 0).
 printf '{"strikes":"1"}\n' > "$ROUTER_STATE_DIR/childbad.json"
-rawchk 2 '{"session_id":"childbad","agent_id":"child","tool_name":"Agent","tool_input":{"subagent_type":"general-purpose","model":"haiku"}}'
-rawchk 0 '{"session_id":"../x","agent_id":"child","tool_name":"Agent","tool_input":{"subagent_type":"general-purpose","model":"haiku"}}'
-rawchk 2 '{"session_id":"../x","agent_id":"child","tool_name":"Agent","tool_input":{"subagent_type":"general-purpose","model":"sonnet"}}'
-# Residual (accepted, Phase 2): a child general-purpose stop is handled like any general-purpose stop; it never sets recon_pending.
-setstate '.phase="execute" | .executed=false | .recon_pending=false'
-chk 0 subagent-stop '{"session_id":"s1","agent_id":"child","agent_type":"general-purpose"}'; assert '.phase == "verify" and .executed and .recon_pending == false'
-setstate '.phase="explore" | .recon_pending=false'
-chk 0 subagent-stop '{"session_id":"s1","agent_id":"child","agent_type":"general-purpose"}'; assert '.phase == "explore" and .recon_pending == false'
-setstate '.phase="explore" | .recon_pending=true'
-chk 0 subagent-stop '{"session_id":"s1","agent_id":"child","agent_type":"general-purpose"}'; assert '.phase == "plan" and .recon_pending == false'
+rawchk 2 '{"session_id":"childbad","agent_id":"child","tool_name":"Agent","tool_input":{"subagent_type":"logic","model":"haiku"}}'
+rawchk 0 '{"session_id":"../x","agent_id":"child","tool_name":"Agent","tool_input":{"subagent_type":"logic","model":"haiku"}}'
+rawchk 2 '{"session_id":"../x","agent_id":"child","tool_name":"Agent","tool_input":{"subagent_type":"logic","model":"sonnet"}}'
+# Residual (accepted, Phase 2): a child logic stop is handled like any logic stop (execute -> verify only).
+setstate '.phase="execute" | .executed=false'
+chk 0 subagent-stop '{"session_id":"s1","agent_id":"child","agent_type":"logic"}'; assert '.phase == "verify" and .executed'
+setstate '.phase="explore"'
+chk 0 subagent-stop '{"session_id":"s1","agent_id":"child","agent_type":"logic"}'; assert '.phase == "explore"'
 # Task tool name: same child ladder matrix as Agent.
 childtask() { childagent2 "$@" | jq -c '.tool_name="Task"'; }
 for ph in explore execute grade done; do
   for strikes in 0 1 2 3; do
-    for type in Explore Plan codex:codex-rescue general-purpose claude wrong; do
+    for type in Explore Plan action logic general-purpose claude wrong; do
       for model in haiku sonnet opus unknown; do
-        setstate ".phase=\"$ph\" | .strikes=$strikes | .recon_pending=false"
+        setstate ".phase=\"$ph\" | .strikes=$strikes"
         before=$(cat "$ROUTER_STATE_DIR/s1.json")
         chk "$(gradeok "$type" "$model" "$strikes")" pretool "$(childtask "$type" "$model")"
         n=$((n+1)); [[ $(cat "$ROUTER_STATE_DIR/s1.json") == "$before" ]] || { f=$((f+1)); echo "FAIL child Task changed state ($ph $type $model strikes=$strikes)"; }
@@ -338,18 +291,18 @@ for ph in explore execute grade done; do
     done
   done
 done
-setstate '.phase="grade" | .strikes=3 | .recon_pending=false'
-chk 2 pretool "$(childtask general-purpose '<none>')"; chk 2 pretool "$(childtask codex:codex-rescue haiku 'READ-ONLY review')"
-setstate '.phase="explore" | .strikes=0 | .recon_pending=false'
-chk 2 pretool "$(childtask general-purpose sonnet 'READ-ONLY recon')"; chk 0 pretool "$(childtask general-purpose haiku 'READ-ONLY recon')"
+setstate '.phase="grade" | .strikes=3'
+chk 2 pretool "$(childtask general-purpose '<none>')"; chk 2 pretool "$(childtask action haiku 'READ-ONLY review')"
+setstate '.phase="explore" | .strikes=0'
+chk 2 pretool "$(childtask general-purpose haiku 'READ-ONLY recon')"; chk 2 pretool "$(childtask logic sonnet 'READ-ONLY recon')"; chk 0 pretool "$(childtask logic haiku 'READ-ONLY recon')"
 # Overflow-safe grade: 1e100 / huge integer strikes clamp to opus; small ints keep their grade; fractional/negative deny.
 for big in 1e100 99999999999999999999999999 1e400; do
   for tn in Agent Task; do
-    setstate ".phase=\"grade\" | .strikes=$big | .recon_pending=false"
+    setstate ".phase=\"grade\" | .strikes=$big"
     for tool in $tn; do
-      chk 0 pretool "$(childagent2 general-purpose opus | jq -c --arg t "$tool" '.tool_name=$t')"
-      chk 0 pretool "$(childagent2 claude sonnet | jq -c --arg t "$tool" '.tool_name=$t')"
-      chk 0 pretool "$(childagent2 general-purpose haiku | jq -c --arg t "$tool" '.tool_name=$t')"
+      chk 0 pretool "$(childagent2 logic opus | jq -c --arg t "$tool" '.tool_name=$t')"
+      chk 0 pretool "$(childagent2 logic sonnet | jq -c --arg t "$tool" '.tool_name=$t')"
+      chk 0 pretool "$(childagent2 logic haiku | jq -c --arg t "$tool" '.tool_name=$t')"
       chk 2 pretool "$(childagent2 Plan haiku | jq -c --arg t "$tool" '.tool_name=$t')"
       chk 2 pretool "$(childagent2 general-purpose unknown | jq -c --arg t "$tool" '.tool_name=$t')"
     done
@@ -357,34 +310,13 @@ for big in 1e100 99999999999999999999999999 1e400; do
 done
 for sm in 0 1 2; do
   setstate ".phase=\"grade\" | .strikes=$sm"
-  chk "$(gradeok general-purpose opus $sm)" pretool "$(childagent2 general-purpose opus)"
-  chk "$(gradeok general-purpose sonnet $sm)" pretool "$(childtask general-purpose sonnet)"
+  chk "$(gradeok logic opus $sm)" pretool "$(childagent2 logic opus)"
+  chk "$(gradeok logic sonnet $sm)" pretool "$(childtask logic sonnet)"
 done
-setstate '.phase="grade" | .strikes=1.5'; chk 2 pretool "$(childagent2 general-purpose haiku)"
-setstate '.phase="grade" | .strikes=-1'; chk 2 pretool "$(childagent2 general-purpose haiku)"
+setstate '.phase="grade" | .strikes=1.5'; chk 2 pretool "$(childagent2 logic haiku)"
+setstate '.phase="grade" | .strikes=-1'; chk 2 pretool "$(childagent2 logic haiku)"
 setstate '.strikes=0'
-# Residual child general-purpose stop in verify: like any general-purpose stop; advances only while recon_pending; never sets it.
-setstate '.phase="verify" | .recon_pending=false'
-chk 0 subagent-stop '{"session_id":"s1","agent_id":"child","agent_type":"general-purpose"}'; assert '.phase == "verify" and .recon_pending == false'
-setstate '.phase="verify" | .recon_pending=true'
-chk 0 subagent-stop '{"session_id":"s1","agent_id":"child","agent_type":"general-purpose"}'; assert '.phase == "grade" and .recon_pending == false'
-setstate '.phase="explore" | .strikes=0 | .recon_pending=false'
-# Reset, phase and session-start clear recon_pending; state without the field stays valid.
-setstate '.recon_pending=true'; chk 0 reset '{}'; assert '.recon_pending == false'
-setstate '.recon_pending=true | .phase="execute" | .plan_phase="rp-a"'; bash "$G" phase rp-b <<<'{"session_id":"s1"}' >/dev/null 2>&1; assert '.plan_phase == "rp-b" and .recon_pending == false'
-setstate '.recon_pending=true'; chk 0 session-start '{"session_id":"s1"}'; assert '.recon_pending == false and .phase == "explore"'
-setstate 'del(.recon_pending) | .phase="explore"'; chk 0 subagent-stop "$(stop Explore '')"; assert '.phase == "plan" and .explored'
-setstate '.phase="explore" | .recon_pending="yes"'; chk 2 pretool "$(agent Explore haiku)"
-# phase always clears recon_pending, including the same-label no-op path; no-op keeps strikes/phase; quarantine still refuses.
-setstate '.recon_pending=true | .phase="verify" | .plan_phase="rp-a" | .strikes=2'; bash "$G" phase rp-a <<<'{"session_id":"s1"}' >/dev/null 2>&1; assert '.plan_phase == "rp-a" and .recon_pending == false and .strikes == 2 and .phase == "verify"'
-setstate '.recon_pending=true | .phase="quarantine" | .plan_phase="rp-a"'; bash "$G" phase rp-a <<<'{"session_id":"s1"}' >/dev/null 2>&1; assert '.phase == "quarantine" and .recon_pending == true'
-# recon_pending present as null (or any non-boolean) is invalid state; absent stays valid.
-setstate '.phase="explore" | .recon_pending=null'; chk 2 pretool "$(agent Explore haiku)"
-setstate '.phase="explore" | .recon_pending=null'; chk 2 subagent-stop "$(stop Explore '')"; assert '.phase == "explore"'
-setstate '.phase="explore" | .recon_pending=null'; chk 2 reset '{}'
-setstate '.phase="explore" | .recon_pending=null | .plan_phase="x"'; bash "$G" phase y <<<'{"session_id":"s1"}' >/dev/null 2>&1; assert '.plan_phase == "x"'
-setstate 'del(.recon_pending) | .phase="explore"'; chk 0 pretool "$(agent Explore haiku)"
-setstate '.phase="explore" | .recon_pending=false'
+setstate '.phase="explore" | .strikes=0'
 printf '{' > "$ROUTER_STATE_DIR/s1.json"; chk 2 pretool "$(agent Explore haiku)"
 chk 2 reset '{}'
 mkdir -p "$T/repo/.claude"; printf 'tier-1\n' > "$T/repo/.claude/repo-tier"
@@ -424,7 +356,7 @@ QRN=$T/qnogit; mkdir -p "$QRN"
 QK=$(printf '%s' "$(cd -P "$QR" && pwd -P)" | sha256sum | cut -d' ' -f1)
 QK2=$(printf '%s' "$(cd -P "$QR2" && pwd -P)" | sha256sum | cut -d' ' -f1)
 mcount() { find "$ROUTER_STATE_DIR/quarantine" -maxdepth 1 -name '*.json' 2>/dev/null | wc -l; }
-ustop() { jq -nc --arg c "$1" --arg s "$2" --arg v "$3" '{session_id:$s,cwd:$c,agent_type:"codex:codex-rescue",last_assistant_message:$v}'; }
+ustop() { jq -nc --arg c "$1" --arg s "$2" --arg v "$3" '{session_id:$s,cwd:$c,agent_type:"action",last_assistant_message:$v}'; }
 mainagent() { jq -nc --arg c "$1" --arg s "$2" '{session_id:$s,cwd:$c,tool_name:"Agent",tool_input:{subagent_type:"Explore",model:"haiku"}}'; }
 mainbash() { jq -nc --arg c "$1" --arg s "$2" '{session_id:$s,cwd:$c,tool_name:"Bash",tool_input:{command:"git status"}}'; }
 sinit() { chk 0 session-start "$(jq -nc --arg c "$2" --arg s "$1" '{session_id:$s,cwd:$c}')"; }
@@ -502,7 +434,7 @@ fi
 # (j) reset from inside the repo (including a subdirectory) clears marker and state.
 (cd "$QR/sub" && bash "$G" reset --session i1 </dev/null >/dev/null 2>&1); rc=$?
 n=$((n+1)); [[ $rc == 0 && ! -e $ROUTER_STATE_DIR/quarantine/$QK.json ]] || { f=$((f+1)); echo "FAIL inside reset rc=$rc"; }
-has_sid i1 '.phase == "explore" and .strikes == 0 and (.recon_pending // false) == false'
+has_sid i1 '.phase == "explore" and .strikes == 0'
 # (k) reset from another repo clears that session's state but leaves the marker, which still blocks the marked repo.
 grade_to k1 "$QR"; chk 0 subagent-stop "$(ustop "$QR" k1 'VERDICT: FAIL')"; has_sid k1 '.phase == "quarantine"'
 (cd "$QR2" && bash "$G" reset --session k1 </dev/null >/dev/null 2>&1); rc=$?
@@ -543,7 +475,7 @@ exec 6>&-
 sinit o2 "$QR2"
 n=$((n+1)); [[ ! -e $ROUTER_STATE_DIR/olocked.json && -e $ROUTER_STATE_DIR/oquar.json ]] || { f=$((f+1)); echo 'FAIL (o) cleanup after unlock'; }
 rm -f "$ROUTER_STATE_DIR/oquar.json"
-# (m) legacy state without recon_pending and without a marker stays valid.
+# (m) minimal legacy state without a marker stays valid.
 jq -nc '{phase:"explore",explored:false,planned:false,executed:false,repo_tier:"unknown",strikes:0,session_id:"m1"}' > "$ROUTER_STATE_DIR/m1.json"
 chk 0 pretool "$(mainagent "$QR2" m1)"; chk 0 subagent-stop '{"session_id":"m1","agent_type":"Explore"}'; has_sid m1 '.phase == "plan" and .explored == true'
 rm -rf "$ROUTER_STATE_DIR/quarantine"
@@ -551,7 +483,7 @@ rm -rf "$ROUTER_STATE_DIR/quarantine"
 userrec() { jq -nc '{type:"user",message:{role:"user",content:"go"}}'; }
 hbrec() { jq -nc --arg m "$1" '{type:"assistant",message:{role:"assistant",content:[{type:"text",text:"done"},{type:"tool_use",name:"SubagentHandback",input:{message:$m}}]}}'; }
 txtrec() { jq -nc --arg m "$1" '{type:"assistant",message:{role:"assistant",content:[{type:"text",text:$m}]}}'; }
-tstop() { jq -nc --arg m "$1" --arg p "$2" '{session_id:"s1",agent_type:"codex:codex-rescue",last_assistant_message:$m,agent_transcript_path:$p}'; }
+tstop() { jq -nc --arg m "$1" --arg p "$2" '{session_id:"s1",agent_type:"action",last_assistant_message:$m,agent_transcript_path:$p}'; }
 rm -f "$ROUTER_STATE_DIR/s1.json"; chk 0 session-start '{"session_id":"s1"}'
 export ROUTER_TRANSCRIPT_ROOT=$T/proj; TR=$ROUTER_TRANSCRIPT_ROOT/tr; mkdir -p "$TR"
 { userrec; hbrec $'analysis\nVERDICT: PASS'; } > "$TR/pass.jsonl"
@@ -632,19 +564,19 @@ tv 'VERDICT: PASS' ''; assert '.phase == "done"'
 tv $'VERDICT: PASS\nthanks' "$TR/fail.jsonl"; assert '.phase == "execute" and .strikes == 1'
 # Only Teacher stops in grade use the transcript.
 setstate '.phase="grade" | .strikes=0'; chk 0 subagent-stop "$(jq -nc --arg p "$TR/pass.jsonl" '{session_id:"s1",agent_type:"Plan",last_assistant_message:"",agent_transcript_path:$p}')"; assert '.phase == "grade" and .strikes == 0'
-setstate '.phase="plan" | .planned=false | .explored=true'; chk 0 subagent-stop "$(jq -nc --arg p "$TR/pass.jsonl" '{session_id:"s1",agent_type:"codex:codex-rescue",last_assistant_message:"",agent_transcript_path:$p}')"; assert '.phase == "plan" and (.planned|not)'
+setstate '.phase="plan" | .planned=false | .explored=true'; chk 0 subagent-stop "$(jq -nc --arg p "$TR/pass.jsonl" '{session_id:"s1",agent_type:"action",last_assistant_message:"",agent_transcript_path:$p}')"; assert '.phase == "plan" and (.planned|not)'
 # Stderr note: printed for a grade Teacher stop without a verdict, not after a PASS.
 n=$((n+1)); setstate '.phase="grade" | .strikes=0'; bash "$G" subagent-stop <<<"$(tstop '' "$TR/nohb.jsonl")" 2>&1 >/dev/null | grep -q 'yielded no VERDICT' || { f=$((f+1)); echo 'FAIL no-verdict stderr note missing'; }
 n=$((n+1)); setstate '.phase="grade" | .strikes=0'; if bash "$G" subagent-stop <<<"$(tstop '' "$TR/pass.jsonl")" 2>&1 >/dev/null | grep -q 'yielded no VERDICT'; then f=$((f+1)); echo 'FAIL stderr note after PASS'; fi
 note() { setstate '.phase="grade" | .strikes=0'; bash "$G" subagent-stop <<<"$1" 2>&1 >/dev/null; }
 nchk() { n=$((n+1)); grep -q -- "$2" <<<"$1" || { f=$((f+1)); echo "FAIL note missing: $2"; }; }
-for t in 'codex:codex-rescue ' 'Codex:codex-rescue' 'codex:codex-rescue2' 'codex-rescue' ''; do
+for t in 'action ' 'Action' 'action2' 'actio' ''; do
   o=$(note "$(jq -nc --arg t "$t" '{session_id:"s1",agent_type:$t,last_assistant_message:"VERDICT: PASS"}')")
   nchk "$o" 'case=agent-type-mismatch'; assert '.phase == "grade" and .strikes == 0'
 done
-o=$(note "$(stop codex:codex-rescue 'looks good, VERDICT: PASS.')"); nchk "$o" 'case=message-no-verdict'; assert '.phase == "grade" and .strikes == 0'
+o=$(note "$(stop action 'looks good, VERDICT: PASS.')"); nchk "$o" 'case=message-no-verdict'; assert '.phase == "grade" and .strikes == 0'
 o=$(note "$(tstop '' "$TR/nohb.jsonl")"); nchk "$o" 'case=transcript-fallback-empty'; assert '.phase == "grade" and .strikes == 0'
-n=$((n+1)); o=$(note "$(stop codex:codex-rescue 'VERDICT: PASS')"); [[ -z $o ]] || { f=$((f+1)); echo 'FAIL note on recognized verdict'; }
+n=$((n+1)); o=$(note "$(stop action 'VERDICT: PASS')"); [[ -z $o ]] || { f=$((f+1)); echo 'FAIL note on recognized verdict'; }
 n=$((n+1)); setstate '.phase="plan"'; o=$(bash "$G" subagent-stop <<<"$(stop Plan '')" 2>&1 >/dev/null); [[ $o != *grade-phase* ]] || { f=$((f+1)); echo 'FAIL grade note outside grade'; }
 start=$(date +%s%N); for i in {1..50}; do bash "$G" pretool <<<'{"session_id":"perf","tool_name":"Read"}' >/dev/null 2>&1; done; elapsed=$(( ($(date +%s%N)-start)/50/1000000 )); n=$((n+1)); [[ $elapsed -lt 50 ]] || { f=$((f+1)); echo "FAIL average ${elapsed}ms"; }
 echo "cases=$n fail=$f pretool_avg=${elapsed}ms"
