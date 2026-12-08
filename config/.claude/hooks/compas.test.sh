@@ -476,81 +476,84 @@ LT() { printf '%s/L-%s.jsonl' "$TR" "$1"; }
 
 # ---- Dispatch gating, main thread (spec Requirement 3): marker, per-entry phase rule and ladder ----
 gate_seed
-hook 'main: missing TRACK marker denied' 2 pretool "$(mainagent general-purpose haiku 'no marker')" 'TRACK:' 't:a'
-hook 'main: marker not the first non-blank line denied' 2 pretool "$(mainagent general-purpose haiku $'hello\nTRACK: t:a')" 'TRACK:' 't:a'
-hook 'main: PERSONA line before the marker denied' 2 pretool "$(mainagent general-purpose haiku $'PERSONA: x\nTRACK: t:a')" 'TRACK:' 't:a'
-hook 'main: marker with two spaces after the colon denied' 2 pretool "$(mainagent general-purpose haiku $'TRACK:  t:a\nbody')" 'TRACK:' 't:a'
-hook 'main: label a/b denied' 2 pretool "$(mainagent general-purpose haiku $'TRACK: a/b\nbody')" 'TRACK:' 't:a'
-hook 'main: label . denied' 2 pretool "$(mainagent general-purpose haiku $'TRACK: .\nbody')" 'TRACK:' 't:a'
-hook 'main: label .. denied' 2 pretool "$(mainagent general-purpose haiku $'TRACK: ..\nbody')" 'TRACK:' 't:a'
-hook 'main: unknown label denied and known labels named' 2 pretool "$(mainagent general-purpose haiku $'TRACK: t:zz\nbody')" 'TRACK:' 't:a'
-hook 'main: PERSONA line after the marker allowed' 0 pretool "$(mainagent general-purpose haiku $'TRACK: t:a\nPERSONA: x\nbody')"
-hook 'main: trailing CR on the marker line allowed' 0 pretool "$(mainagent general-purpose haiku $'TRACK: t:a\r\nbody')"
-hook 'main: empty agent_id is the main thread' 0 pretool "$(mainagent general-purpose haiku "$(P t:a)" | jq -c '.agent_id = ""')"
-hook 'main: t:a haiku at strikes 0 allowed' 0 pretool "$(mainagent general-purpose haiku "$(P t:a)")"
-hook 'main: t:a sonnet above strikes 0 denied' 2 pretool "$(mainagent general-purpose sonnet "$(P t:a)")"
-hook 'main: claude type at the ladder tier allowed' 0 pretool "$(mainagent claude haiku "$(P t:a)")"
-hook 'main: t:b sonnet at strikes 1 allowed' 0 pretool "$(mainagent general-purpose sonnet "$(P t:b)")"
-hook 'main: t:b haiku below strikes 1 denied' 2 pretool "$(mainagent general-purpose haiku "$(P t:b)")"
-hook 'main: t:b opus above strikes 1 denied' 2 pretool "$(mainagent general-purpose opus "$(P t:b)")"
-hook 'main: t:c opus at strikes 2 allowed' 0 pretool "$(mainagent general-purpose opus "$(P t:c)")"
-hook 'main: t:c sonnet below strikes 2 denied' 2 pretool "$(mainagent general-purpose sonnet "$(P t:c)")"
+hook 'main: missing TRACK marker denied' 2 pretool "$(mainagent logic haiku 'no marker')" 'TRACK:' 't:a'
+hook 'main: marker not the first non-blank line denied' 2 pretool "$(mainagent logic haiku $'hello\nTRACK: t:a')" 'TRACK:' 't:a'
+hook 'main: PERSONA line before the marker denied' 2 pretool "$(mainagent logic haiku $'PERSONA: x\nTRACK: t:a')" 'TRACK:' 't:a'
+hook 'main: marker with two spaces after the colon denied' 2 pretool "$(mainagent logic haiku $'TRACK:  t:a\nbody')" 'TRACK:' 't:a'
+hook 'main: label a/b denied' 2 pretool "$(mainagent logic haiku $'TRACK: a/b\nbody')" 'TRACK:' 't:a'
+hook 'main: label . denied' 2 pretool "$(mainagent logic haiku $'TRACK: .\nbody')" 'TRACK:' 't:a'
+hook 'main: label .. denied' 2 pretool "$(mainagent logic haiku $'TRACK: ..\nbody')" 'TRACK:' 't:a'
+hook 'main: unknown label denied and known labels named' 2 pretool "$(mainagent logic haiku $'TRACK: t:zz\nbody')" 'TRACK:' 't:a'
+hook 'main: PERSONA line after the marker allowed' 0 pretool "$(mainagent logic haiku $'TRACK: t:a\nPERSONA: x\nbody')"
+hook 'main: trailing CR on the marker line allowed' 0 pretool "$(mainagent logic haiku $'TRACK: t:a\r\nbody')"
+hook 'main: empty agent_id is the main thread' 0 pretool "$(mainagent logic haiku "$(P t:a)" | jq -c '.agent_id = ""')"
+hook 'main: t:a haiku at strikes 0 allowed' 0 pretool "$(mainagent logic haiku "$(P t:a)")"
+hook 'main: t:a sonnet above strikes 0 denied' 2 pretool "$(mainagent logic sonnet "$(P t:a)")"
+hook 'main: claude type at the ladder tier denied' 2 pretool "$(mainagent claude haiku "$(P t:a)")"
+hook 'main: general-purpose type at the ladder tier denied' 2 pretool "$(mainagent general-purpose haiku "$(P t:a)")"
+hook 'main: t:b sonnet at strikes 1 allowed' 0 pretool "$(mainagent logic sonnet "$(P t:b)")"
+hook 'main: t:b haiku below strikes 1 denied' 2 pretool "$(mainagent logic haiku "$(P t:b)")"
+hook 'main: t:b opus above strikes 1 denied' 2 pretool "$(mainagent logic opus "$(P t:b)")"
+hook 'main: t:c opus at strikes 2 allowed' 0 pretool "$(mainagent logic opus "$(P t:c)")"
+hook 'main: t:c sonnet below strikes 2 denied' 2 pretool "$(mainagent logic sonnet "$(P t:c)")"
 hook 'main: verify entry takes Explore haiku' 0 pretool "$(mainagent Explore haiku "$(P t:v)")"
-hook 'main: verify entry denies a Student' 2 pretool "$(mainagent general-purpose haiku "$(P t:v)")"
+hook 'main: verify entry denies a Student' 2 pretool "$(mainagent logic haiku "$(P t:v)")"
 hook 'main: explore entry takes Explore haiku' 0 pretool "$(mainagent Explore haiku "$(P t:e)")"
 hook 'main: explore entry denies Plan' 2 pretool "$(mainagent Plan opus "$(P t:e)")"
 hook 'main: plan entry takes Plan opus' 0 pretool "$(mainagent Plan opus "$(P t:p)")"
 hook 'main: plan entry denies Explore' 2 pretool "$(mainagent Explore haiku "$(P t:p)")"
 hook 'main: execute entry denies Explore' 2 pretool "$(mainagent Explore haiku "$(P t:a)")"
-hook 'main: grade entry takes READ-ONLY Teacher' 0 pretool "$(mainagent codex:codex-rescue '' $'TRACK: t:g\nREAD-ONLY review')"
-hook 'main: grade Teacher without READ-ONLY denied' 2 pretool "$(mainagent codex:codex-rescue '' "$(P t:g)")"
-hook 'main: grade Teacher with --write denied' 2 pretool "$(mainagent codex:codex-rescue '' $'TRACK: t:g\nREAD-ONLY --write')"
-hook 'main: grade Teacher with --background denied' 2 pretool "$(mainagent codex:codex-rescue '' $'TRACK: t:g\nREAD-ONLY --background')"
-hook 'main: grade entry denies a Student' 2 pretool "$(mainagent general-purpose haiku "$(P t:g)")"
-hook 'main: quarantine entry denies every dispatch' 2 pretool "$(mainagent general-purpose haiku "$(P t:q)")"
-hook 'main: strikes 3 is quarantined at its dispatch' 2 pretool "$(mainagent general-purpose opus "$(P t:k)")"
+hook 'main: grade entry takes READ-ONLY Teacher' 0 pretool "$(mainagent action '' $'TRACK: t:g\nREAD-ONLY review')"
+hook 'main: grade Teacher without READ-ONLY denied' 2 pretool "$(mainagent action '' "$(P t:g)")"
+hook 'main: grade Teacher with --write denied' 2 pretool "$(mainagent action '' $'TRACK: t:g\nREAD-ONLY --write')"
+hook 'main: grade Teacher with --background denied' 2 pretool "$(mainagent action '' $'TRACK: t:g\nREAD-ONLY --background')"
+hook 'main: grade entry denies a Student' 2 pretool "$(mainagent logic haiku "$(P t:g)")"
+hook 'main: quarantine entry denies every dispatch' 2 pretool "$(mainagent logic haiku "$(P t:q)")"
+hook 'main: strikes 3 is quarantined at its dispatch' 2 pretool "$(mainagent logic opus "$(P t:k)")"
 ok_entry 'strikes 3 entry is now quarantine' s1 't:k' '.phase == "quarantine"'
-hook 'main: quarantined label stays denied' 2 pretool "$(mainagent general-purpose opus "$(P t:k)")"
-hook 'main: other tracks unaffected by one quarantine' 0 pretool "$(mainagent general-purpose haiku "$(P t:a)")"
+hook 'main: quarantined label stays denied' 2 pretool "$(mainagent logic opus "$(P t:k)")"
+hook 'main: other tracks unaffected by one quarantine' 0 pretool "$(mainagent logic haiku "$(P t:a)")"
 hook 'main: done entry restarts through Explore haiku' 0 pretool "$(mainagent Explore haiku "$(P t:d)")"
 ok_entry 'done entry restarted into explore' s1 't:d' '.phase == "explore"'
 gate_seed
-hook 'main: done entry denies a Student' 2 pretool "$(mainagent general-purpose haiku "$(P t:d)")"
+hook 'main: done entry denies a Student' 2 pretool "$(mainagent logic haiku "$(P t:d)")"
 
 # ---- Dispatch gating, child callers (spec Requirement 4 and the R1 mitigation, Requirement 6) ----
 gate_seed; keep
-hook 'child: t:a haiku allowed by its own grade' 0 pretool "$(childagent general-purpose haiku "$(P t:a)" "$(LT a)")"
+hook 'child: t:a haiku allowed by its own grade' 0 pretool "$(childagent logic haiku "$(P t:a)" "$(LT a)")"
 same 'child: allowed call writes no state'
-hook 'child: t:a sonnet above its grade denied' 2 pretool "$(childagent general-purpose sonnet "$(P t:a)" "$(LT a)")"
-hook 'child: t:b sonnet at its grade allowed' 0 pretool "$(childagent general-purpose sonnet "$(P t:b)" "$(LT b)")"
-hook 'child: t:b haiku below its grade allowed' 0 pretool "$(childagent claude haiku "$(P t:b)" "$(LT b)")"
-hook 'child: t:b opus above its grade denied' 2 pretool "$(childagent general-purpose opus "$(P t:b)" "$(LT b)")"
-hook 'child: t:c opus at its grade allowed' 0 pretool "$(childagent general-purpose opus "$(P t:c)" "$(LT c)")"
-hook 'child: t:c haiku below its grade allowed' 0 pretool "$(childagent general-purpose haiku "$(P t:c)" "$(LT c)")"
-hook 'child: strikes-3 entry grades opus, never quarantine-checked' 0 pretool "$(childagent general-purpose opus "$(P t:k)" "$(LT k)")"
+hook 'child: t:a sonnet above its grade denied' 2 pretool "$(childagent logic sonnet "$(P t:a)" "$(LT a)")"
+hook 'child: t:b sonnet at its grade allowed' 0 pretool "$(childagent logic sonnet "$(P t:b)" "$(LT b)")"
+hook 'child: t:b haiku below its grade allowed' 0 pretool "$(childagent logic haiku "$(P t:b)" "$(LT b)")"
+hook 'child: claude type denied' 2 pretool "$(childagent claude haiku "$(P t:b)" "$(LT b)")"
+hook 'child: general-purpose type denied' 2 pretool "$(childagent general-purpose haiku "$(P t:b)" "$(LT b)")"
+hook 'child: t:b opus above its grade denied' 2 pretool "$(childagent logic opus "$(P t:b)" "$(LT b)")"
+hook 'child: t:c opus at its grade allowed' 0 pretool "$(childagent logic opus "$(P t:c)" "$(LT c)")"
+hook 'child: t:c haiku below its grade allowed' 0 pretool "$(childagent logic haiku "$(P t:c)" "$(LT c)")"
+hook 'child: strikes-3 entry grades opus, never quarantine-checked' 0 pretool "$(childagent logic opus "$(P t:k)" "$(LT k)")"
 hook 'child: Explore denied' 2 pretool "$(childagent Explore haiku "$(P t:a)" "$(LT a)")"
 hook 'child: Plan denied' 2 pretool "$(childagent Plan opus "$(P t:a)" "$(LT a)")"
-hook 'child: Teacher denied' 2 pretool "$(childagent codex:codex-rescue '' $'TRACK: t:g\nREAD-ONLY review' "$(LT g)")"
-hook 'child: absent transcript_path denied' 2 pretool "$(childagent general-purpose haiku "$(P t:a)" -)" 'TRACK:' 't:a'
-hook 'child: relative transcript_path denied' 2 pretool "$(childagent general-purpose haiku "$(P t:a)" "tr/L-a.jsonl")" 'TRACK:' 't:a'
-hook 'child: missing transcript file denied' 2 pretool "$(childagent general-purpose haiku "$(P t:a)" "$TR/L-missing.jsonl")" 'TRACK:' 't:a'
-hook 'child: transcript with no marker denied' 2 pretool "$(childagent general-purpose haiku "$(P t:a)" "$(LT none)")" 'TRACK:' 't:a'
-hook 'child: transcript with label . denied' 2 pretool "$(childagent general-purpose haiku "$(P t:a)" "$(LT dot)")" 'TRACK:' 't:a'
-hook 'child: transcript with unknown label denied' 2 pretool "$(childagent general-purpose haiku "$(P t:a)" "$(LT zz)")" 'TRACK:' 't:a'
-hook 'child: marker label differing from its transcript label denied (R1 a)' 2 pretool "$(childagent general-purpose haiku "$(P t:b)" "$(LT a)")"
-hook 'child: labelled call on a verify entry denied (R1 b)' 2 pretool "$(childagent general-purpose haiku "$(P t:v)" "$(LT v)")"
-hook 'child: labelled call on a quarantine entry denied (R1 b)' 2 pretool "$(childagent general-purpose haiku "$(P t:q)" "$(LT q)")"
-hook 'child: unlabelled call is not checked against phase' 0 pretool "$(childagent general-purpose haiku 'no marker' "$(LT v)")"
+hook 'child: Teacher denied' 2 pretool "$(childagent action '' $'TRACK: t:g\nREAD-ONLY review' "$(LT g)")"
+hook 'child: absent transcript_path denied' 2 pretool "$(childagent logic haiku "$(P t:a)" -)" 'TRACK:' 't:a'
+hook 'child: relative transcript_path denied' 2 pretool "$(childagent logic haiku "$(P t:a)" "tr/L-a.jsonl")" 'TRACK:' 't:a'
+hook 'child: missing transcript file denied' 2 pretool "$(childagent logic haiku "$(P t:a)" "$TR/L-missing.jsonl")" 'TRACK:' 't:a'
+hook 'child: transcript with no marker denied' 2 pretool "$(childagent logic haiku "$(P t:a)" "$(LT none)")" 'TRACK:' 't:a'
+hook 'child: transcript with label . denied' 2 pretool "$(childagent logic haiku "$(P t:a)" "$(LT dot)")" 'TRACK:' 't:a'
+hook 'child: transcript with unknown label denied' 2 pretool "$(childagent logic haiku "$(P t:a)" "$(LT zz)")" 'TRACK:' 't:a'
+hook 'child: marker label differing from its transcript label denied (R1 a)' 2 pretool "$(childagent logic haiku "$(P t:b)" "$(LT a)")"
+hook 'child: labelled call on a verify entry denied (R1 b)' 2 pretool "$(childagent logic haiku "$(P t:v)" "$(LT v)")"
+hook 'child: labelled call on a quarantine entry denied (R1 b)' 2 pretool "$(childagent logic haiku "$(P t:q)" "$(LT q)")"
+hook 'child: unlabelled call is not checked against phase' 0 pretool "$(childagent logic haiku 'no marker' "$(LT v)")"
 same 'child: denials write no state'
 
 # ---- Stop correlation (spec Requirement 6): each stop moves only the entry its transcript label names ----
 gate_seed; keep
-hook 'stop: Student stop moves its track execute -> verify' 0 subagent-stop "$(stp general-purpose '' "$(LT a)")"
+hook 'stop: Student stop moves its track execute -> verify' 0 subagent-stop "$(stp logic '' "$(LT a)")"
 ok_entry 'student stop: t:a verify with executed' s1 't:a' '.phase == "verify" and .executed == true'
 ok_entry 'student stop: t:b untouched' s1 't:b' '.phase == "execute" and .strikes == 1 and .executed == false'
 gate_seed
-hook 'stop: claude Student stop moves its track' 0 subagent-stop "$(stp claude '' "$(LT b)")"
-ok_entry 'claude stop: t:b verify' s1 't:b' '.phase == "verify" and .executed == true'
+hook 'stop: claude stop is no change' 0 subagent-stop "$(stp claude '' "$(LT b)")"
+ok_entry 'claude stop: t:b stays execute' s1 't:b' '.phase == "execute" and .executed == false'
 gate_seed; keep
 hook 'stop: Explore stop in execute is no change' 0 subagent-stop "$(stp Explore '' "$(LT a)")"; same 'Explore in execute'
 gate_seed
@@ -560,54 +563,48 @@ gate_seed
 hook 'stop: Explore in verify moves to grade' 0 subagent-stop "$(stp Explore '' "$(LT v)")"
 ok_entry 'explore stop: t:v grade' s1 't:v' '.phase == "grade"'
 gate_seed; keep
-hook 'stop: general-purpose in explore without recon_pending is no change' 0 subagent-stop "$(stp general-purpose '' "$(LT e)")"; same 'recon stop without recon_pending'
-gate_seed; patch s1 '.tracks["t:e"].recon_pending = true'
-hook 'stop: recon general-purpose in explore moves to plan' 0 subagent-stop "$(stp general-purpose '' "$(LT e)")"
-ok_entry 'recon stop: t:e plan, flag cleared' s1 't:e' '.phase == "plan" and .explored == true and .recon_pending == false'
-gate_seed; patch s1 '.tracks["t:v"].recon_pending = true'
-hook 'stop: recon general-purpose in verify moves to grade' 0 subagent-stop "$(stp general-purpose '' "$(LT v)")"
-ok_entry 'recon stop: t:v grade, flag cleared' s1 't:v' '.phase == "grade" and .recon_pending == false'
+hook 'stop: logic in explore is no change (no recon fallback)' 0 subagent-stop "$(stp logic '' "$(LT e)")"; same 'logic stop in explore'
 gate_seed; keep
-hook 'stop: general-purpose in verify without recon_pending is no change' 0 subagent-stop "$(stp general-purpose '' "$(LT v)")"; same 'verify recon without flag'
+hook 'stop: logic in verify is no change (no recon fallback)' 0 subagent-stop "$(stp logic '' "$(LT v)")"; same 'logic stop in verify'
 gate_seed
 hook 'stop: Plan in plan moves to execute with planned' 0 subagent-stop "$(stp Plan '' "$(LT p)")"
 ok_entry 'plan stop: t:p execute' s1 't:p' '.phase == "execute" and .planned == true'
 gate_seed; keep
-hook 'stop: general-purpose in plan without plan_pending is no change' 0 subagent-stop "$(stp general-purpose '' "$(LT p)")"; same 'plan stop without plan_pending'
+hook 'stop: logic in plan without plan_pending is no change' 0 subagent-stop "$(stp logic '' "$(LT p)")"; same 'plan stop without plan_pending'
 gate_seed; keep
-hook 'stop: Student stop on a quarantine entry is no change' 0 subagent-stop "$(stp general-purpose '' "$(LT q)")"; same 'quarantine stop'
+hook 'stop: Student stop on a quarantine entry is no change' 0 subagent-stop "$(stp logic '' "$(LT q)")"; same 'quarantine stop'
 gate_seed; keep
-hook 'stop: Student stop on a done entry is no change' 0 subagent-stop "$(stp general-purpose '' "$(LT d)")"; same 'done stop'
+hook 'stop: Student stop on a done entry is no change' 0 subagent-stop "$(stp logic '' "$(LT d)")"; same 'done stop'
 gate_seed; keep
-hook 'stop: unresolved label makes no change and prints one note' 0 subagent-stop "$(stp general-purpose '' "$(LT none)")" 'compas:'; same 'unresolved stop'
+hook 'stop: unresolved label makes no change and prints one note' 0 subagent-stop "$(stp logic '' "$(LT none)")" 'compas:'; same 'unresolved stop'
 gate_seed; keep
-hook 'stop: unknown label makes no change and prints one note' 0 subagent-stop "$(stp general-purpose '' "$(LT zz)")" 'compas:'; same 'unknown-label stop'
+hook 'stop: unknown label makes no change and prints one note' 0 subagent-stop "$(stp logic '' "$(LT zz)")" 'compas:'; same 'unknown-label stop'
 gate_seed; keep
-hook 'stop: absent agent_transcript_path makes no change' 0 subagent-stop "$(stp general-purpose '' -)"; same 'absent path stop'
+hook 'stop: absent agent_transcript_path makes no change' 0 subagent-stop "$(stp logic '' -)"; same 'absent path stop'
 gate_seed; keep
-hook 'stop: relative agent_transcript_path makes no change' 0 subagent-stop "$(stp general-purpose '' "tr/L-a.jsonl")"; same 'relative path stop'
+hook 'stop: relative agent_transcript_path makes no change' 0 subagent-stop "$(stp logic '' "tr/L-a.jsonl")"; same 'relative path stop'
 
 # ---- Teacher stops (spec Requirements 6 and 13): PASS, counted FAIL, and no quarantine at the stop ----
 cstate s1 "$(jq -nc --argjson g "$(E grade 2 '{"last_fail":{"class":"counted","open":true}}')" --argjson a "$(E execute 1)" '{"t:g":$g,"t:a":$a}')"
-hook 'teacher PASS: t:g done, strikes 0, last_fail cleared' 0 subagent-stop "$(stp codex:codex-rescue $'report\nVERDICT: PASS' "$(LT g)")"
+hook 'teacher PASS: t:g done, strikes 0, last_fail cleared' 0 subagent-stop "$(stp action $'report\nVERDICT: PASS' "$(LT g)")"
 ok_entry 'teacher PASS entry' s1 't:g' '.phase == "done" and .strikes == 0 and .last_fail == null'
 ok_entry 'teacher PASS leaves the other track' s1 't:a' '.phase == "execute" and .strikes == 1'
 cstate s1 "$(jq -nc --argjson g "$(E grade 1 '{"executed":true}')" --argjson a "$(E execute 1)" '{"t:g":$g,"t:a":$a}')"
-hook 'teacher FAIL: counted strike, back to execute' 0 subagent-stop "$(stp codex:codex-rescue $'x\nVERDICT: FAIL' "$(LT g)")"
+hook 'teacher FAIL: counted strike, back to execute' 0 subagent-stop "$(stp action $'x\nVERDICT: FAIL' "$(LT g)")"
 ok_entry 'teacher FAIL entry' s1 't:g' '.phase == "execute" and .strikes == 2 and .executed == false and .last_fail == {"class":"counted","open":true}'
 check 'teacher FAIL writes no marker' test ! -e "$COMPAS_STATE_DIR/quarantine/t:g.json"
 ok_entry 'teacher FAIL leaves the other track' s1 't:a' '.phase == "execute" and .strikes == 1'
 cstate s1 "$(jq -nc --argjson g "$(E grade 2)" --argjson a "$(E execute 1)" '{"t:g":$g,"t:a":$a}')"
-hook 'teacher FAIL reaching 3 does not quarantine at the stop' 0 subagent-stop "$(stp codex:codex-rescue $'x\nVERDICT: FAIL' "$(LT g)")"
+hook 'teacher FAIL reaching 3 does not quarantine at the stop' 0 subagent-stop "$(stp action $'x\nVERDICT: FAIL' "$(LT g)")"
 ok_entry 'FAIL at 3: execute, not quarantine' s1 't:g' '.phase == "execute" and .strikes == 3 and .last_fail.open == true'
 check 'FAIL at 3: no marker' test ! -e "$COMPAS_STATE_DIR/quarantine/t:g.json"
 cstate s1 "$(jq -nc --argjson g "$(E grade 0)" --argjson a "$(E execute 1)" '{"t:g":$g,"t:a":$a}')"
 keep
-hook 'teacher PASS with an unresolved label makes no change' 0 subagent-stop "$(stp codex:codex-rescue $'VERDICT: PASS' "$(LT none)")"; same 'unresolved teacher stop'
+hook 'teacher PASS with an unresolved label makes no change' 0 subagent-stop "$(stp action $'VERDICT: PASS' "$(LT none)")"; same 'unresolved teacher stop'
 keep
-hook 'teacher stop with no verdict makes no change and prints one note' 0 subagent-stop "$(stp codex:codex-rescue '' "$(LT g)")" 'compas:'; same 'no-verdict teacher stop'
+hook 'teacher stop with no verdict makes no change and prints one note' 0 subagent-stop "$(stp action '' "$(LT g)")" 'compas:'; same 'no-verdict teacher stop'
 gate_seed; keep
-hook 'codex stop outside grade is no change' 0 subagent-stop "$(stp codex:codex-rescue $'VERDICT: PASS' "$(LT a)")"; same 'codex stop in execute'
+hook 'action stop outside grade is no change' 0 subagent-stop "$(stp action $'VERDICT: PASS' "$(LT a)")"; same 'action stop in execute'
 
 # ---- Teacher verdicts per track from the message and from the transcript handback (ported from router.test.sh) ----
 U() { rec 'TRACK: t:a'; }
@@ -639,7 +636,7 @@ vt() {
   local ph st
   case $4 in done) ph=done st=0 ;; fail) ph=execute st=1 ;; same) ph=grade st=0 ;; esac
   seed_vt
-  hook "verdict $1" 0 subagent-stop "$(stp codex:codex-rescue "$2" "$3")"
+  hook "verdict $1" 0 subagent-stop "$(stp action "$2" "$3")"
   ok_entry "verdict $1" s1 't:a' ".phase == \"$ph\" and .strikes == $st"
   ok_entry "verdict $1 other track" s1 't:b' '.phase == "execute" and .strikes == 1 and .executed == false'
 }
@@ -680,12 +677,12 @@ vt 'path with embedded newline' '' "$TR/V-emb"$'\n'"ed.jsonl" same
 vt 'path with trailing CR' '' "$TR/V-cr.jsonl"$'\r' same
 vt 'clean name of the newline-free copy' '' "$TR/V-emb" done
 # A root with a trailing newline is rejected (compared with a sentinel, never stripped): no verdict, no change.
-seed_vt; printf '%s' "$(stp codex:codex-rescue '' "$TR/V-pass.jsonl")" | ROUTER_TRANSCRIPT_ROOT="$T/projects"$'\n' bash "$G" subagent-stop >/dev/null 2>&1; rcn=$?
+seed_vt; printf '%s' "$(stp action '' "$TR/V-pass.jsonl")" | ROUTER_TRANSCRIPT_ROOT="$T/projects"$'\n' bash "$G" subagent-stop >/dev/null 2>&1; rcn=$?
 n=$((n+1)); [[ $rcn == 0 ]] || fail "root with trailing newline: rc=$rcn"
 ok_entry 'root with trailing newline gives no verdict' s1 't:a' '.phase == "grade" and .strikes == 0'
 # Default transcript root is $HOME/.claude/projects when ROUTER_TRANSCRIPT_ROOT is unset.
 mkdir -p "$T/home/.claude/projects"; { rec 'TRACK: t:a'; AH 'VERDICT: PASS'; } >"$T/home/.claude/projects/p.jsonl"
-seed_vt; printf '%s' "$(stp codex:codex-rescue '' "$T/home/.claude/projects/p.jsonl")" | env -u ROUTER_TRANSCRIPT_ROOT HOME="$T/home" bash "$G" subagent-stop >/dev/null 2>&1
+seed_vt; printf '%s' "$(stp action '' "$T/home/.claude/projects/p.jsonl")" | env -u ROUTER_TRANSCRIPT_ROOT HOME="$T/home" bash "$G" subagent-stop >/dev/null 2>&1
 n=$((n+1)); [[ $? == 0 ]] || fail 'default root: rc'
 ok_entry 'default root transcript is read' s1 't:a' '.phase == "done" and .strikes == 0'
 
@@ -758,9 +755,9 @@ same 'child write tools write no state'
 
 # ---- Teacher verdicts: NUL rejection (compas.sh transcript path, \u0000 never stripped) and token validation (ported from router.test.sh 56-68 and 51-54) ----
 # nulpath PATH: stop payload whose agent_transcript_path carries a NUL (\u0000 escape), with an empty message.
-nulpath() { jq -nc --arg c "$T/scratch" --arg p "$1" '{session_id:"s1",cwd:$c,agent_type:"codex:codex-rescue",last_assistant_message:"",agent_transcript_path:($p+"\u0000")}'; }
+nulpath() { jq -nc --arg c "$T/scratch" --arg p "$1" '{session_id:"s1",cwd:$c,agent_type:"action",last_assistant_message:"",agent_transcript_path:($p+"\u0000")}'; }
 # nulmsg MESSAGE TRANSCRIPT: stop payload whose message carries a trailing NUL.
-nulmsg() { jq -nc --arg c "$T/scratch" --arg m "$1" --arg p "$2" '{session_id:"s1",cwd:$c,agent_type:"codex:codex-rescue",last_assistant_message:($m+"\u0000"),agent_transcript_path:$p}'; }
+nulmsg() { jq -nc --arg c "$T/scratch" --arg m "$1" --arg p "$2" '{session_id:"s1",cwd:$c,agent_type:"action",last_assistant_message:($m+"\u0000"),agent_transcript_path:$p}'; }
 seed_vt; hook 'NUL in transcript path: not stripped, no change' 0 subagent-stop "$(nulpath "$TR/V-pass.jsonl")"
 ok_entry 'NUL path leaves the grade entry' s1 't:a' '.phase == "grade" and .strikes == 0'
 seed_vt; hook 'NUL after a PASS message: no verdict, no change' 0 subagent-stop "$(nulmsg 'VERDICT: PASS' "$TR/V-nohb.jsonl")"
@@ -788,23 +785,23 @@ vm 'token: PASS then FAIL last line wins FAIL' $'VERDICT: PASS\nVERDICT: FAIL' f
 
 # ---- Residual R1 and its mitigation (spec Requirement 6; plan Phase 3 R1 task) ----
 gate_seed; patch s1 '.tracks["t:a"].recon_pending = true'; keep
-hook 'residual R1: same-label grandchild stop advances execute -> verify' 0 subagent-stop "$(stp general-purpose '' "$(LT a)")"
+hook 'residual R1: same-label grandchild stop advances execute -> verify' 0 subagent-stop "$(stp logic '' "$(LT a)")"
 ok_entry 'residual R1: t:a verify, executed, recon_pending consumed' s1 't:a' '.phase == "verify" and .executed == true and .recon_pending == false'
 gate_seed; keep
-hook 'R1 mitigation: child dispatch above its own track grade denied' 2 pretool "$(childagent general-purpose opus "$(P t:a)" "$(LT a)")" 'compas:'
-hook 'R1 mitigation: child TRACK label differs from its transcript label denied' 2 pretool "$(childagent general-purpose haiku "$(P t:b)" "$(LT a)")" 'compas:'
-hook 'R1 mitigation: labelled child call on a verify entry denied' 2 pretool "$(childagent general-purpose haiku "$(P t:v)" "$(LT v)")" 'compas:'
-hook 'R1 mitigation: labelled main-thread dispatch the phase rejects denied' 2 pretool "$(mainagent general-purpose haiku "$(P t:v)")" 'compas:'
+hook 'R1 mitigation: child dispatch above its own track grade denied' 2 pretool "$(childagent logic opus "$(P t:a)" "$(LT a)")" 'compas:'
+hook 'R1 mitigation: child TRACK label differs from its transcript label denied' 2 pretool "$(childagent logic haiku "$(P t:b)" "$(LT a)")" 'compas:'
+hook 'R1 mitigation: labelled child call on a verify entry denied' 2 pretool "$(childagent logic haiku "$(P t:v)" "$(LT v)")" 'compas:'
+hook 'R1 mitigation: labelled main-thread dispatch the phase rejects denied' 2 pretool "$(mainagent logic haiku "$(P t:v)")" 'compas:'
 same 'R1 mitigation denials write no state'
 
 # ---- Residual R2 (spec Requirements 4 and 6; plan Phase 3 R2 task): a foreign transcript with a valid known label selects that entry ----
 gate_seed; keep
-hook 'residual R2: foreign transcript with valid label selects t:b (sonnet allowed)' 0 pretool "$(childagent general-purpose sonnet "$(P t:b)" "$(LT b)")"
-hook 'residual R2: selected t:b, opus above its grade denied' 2 pretool "$(childagent general-purpose opus "$(P t:b)" "$(LT b)")" 'compas:'
-hook 'R2: unresolved label denies' 2 pretool "$(childagent general-purpose haiku "$(P t:a)" "$(LT none)")" 'TRACK:'
-hook 'R2: unknown label denies' 2 pretool "$(childagent general-purpose haiku "$(P t:a)" "$(LT zz)")" 'TRACK:'
-hook 'R2 mitigation: label differs from the selected transcript label denied' 2 pretool "$(childagent general-purpose sonnet "$(P t:c)" "$(LT b)")" 'compas:'
-hook 'R2 mitigation: labelled call on a selected entry not in execute denied' 2 pretool "$(childagent general-purpose haiku "$(P t:v)" "$(LT v)")" 'compas:'
+hook 'residual R2: foreign transcript with valid label selects t:b (sonnet allowed)' 0 pretool "$(childagent logic sonnet "$(P t:b)" "$(LT b)")"
+hook 'residual R2: selected t:b, opus above its grade denied' 2 pretool "$(childagent logic opus "$(P t:b)" "$(LT b)")" 'compas:'
+hook 'R2: unresolved label denies' 2 pretool "$(childagent logic haiku "$(P t:a)" "$(LT none)")" 'TRACK:'
+hook 'R2: unknown label denies' 2 pretool "$(childagent logic haiku "$(P t:a)" "$(LT zz)")" 'TRACK:'
+hook 'R2 mitigation: label differs from the selected transcript label denied' 2 pretool "$(childagent logic sonnet "$(P t:c)" "$(LT b)")" 'compas:'
+hook 'R2 mitigation: labelled call on a selected entry not in execute denied' 2 pretool "$(childagent logic haiku "$(P t:v)" "$(LT v)")" 'compas:'
 same 'R2 denials write no state'
 
 # ---- Student guards (spec Requirement 12): reset, phase and learning Bash guards on pretool, plus router.test.sh guard cases against compas.sh ----
@@ -828,19 +825,19 @@ done
 # ---- Per-label quarantine marker (spec Requirement 5: Writing, Checking, Reset, Locking) ----
 mk() { mkdir -p "$COMPAS_STATE_DIR/quarantine"; printf '%s' "{\"label\":\"$1\",\"session_id\":\"s1\",\"repo_root\":\"/x\",\"timestamp\":\"2026-12-01T00:00:00Z\"}" >"$COMPAS_STATE_DIR/quarantine/$1.json"; }
 gate_seed
-hook 'marker: strikes 3 dispatch denied' 2 pretool "$(mainagent general-purpose opus "$(P t:k)")" 'compas:'
+hook 'marker: strikes 3 dispatch denied' 2 pretool "$(mainagent logic opus "$(P t:k)")" 'compas:'
 check 'marker: written for the label' test -f "$COMPAS_STATE_DIR/quarantine/t:k.json"
 check 'marker: fields label, session_id, repo_root, timestamp' jq -e '.label == "t:k" and .session_id == "s1" and (.repo_root|type == "string") and (.timestamp|type == "string")' "$COMPAS_STATE_DIR/quarantine/t:k.json"
 check 'marker: no marker for other labels' test ! -e "$COMPAS_STATE_DIR/quarantine/t:a.json"
 ok_entry 'marker: entry is quarantine' s1 't:k' '.phase == "quarantine"'
 gate_seed; rm -rf "$COMPAS_STATE_DIR/quarantine"; : >"$COMPAS_STATE_DIR/quarantine"; keep
-hook 'marker: unwritable quarantine denies with exit 2' 2 pretool "$(mainagent general-purpose opus "$(P t:k)")" 'compas:'
+hook 'marker: unwritable quarantine denies with exit 2' 2 pretool "$(mainagent logic opus "$(P t:k)")" 'compas:'
 same 'marker: unwritable quarantine leaves state unchanged'
 reset_dirs
 cstate s2 "$(jq -nc --argjson k "$(E execute 0)" --argjson a "$(E execute 0)" '{"t:k":$k,"t:a":$a}')"
 mk t:k
-hook 'marker: new session denied for the marked label' 2 pretool "$(mainagent general-purpose haiku "$(P t:k)" | jq -c '.session_id="s2"')" 'compas:'
-hook 'marker: new session allowed for another label' 0 pretool "$(mainagent general-purpose haiku "$(P t:a)" | jq -c '.session_id="s2"')"
+hook 'marker: new session denied for the marked label' 2 pretool "$(mainagent logic haiku "$(P t:k)" | jq -c '.session_id="s2"')" 'compas:'
+hook 'marker: new session allowed for another label' 0 pretool "$(mainagent logic haiku "$(P t:a)" | jq -c '.session_id="s2"')"
 rc 2 'marker: phase refused for the marked label in a new session' bash "$G" phase --session s2 t:k
 rc 0 'marker: phase allowed for another label' bash "$G" phase --session s2 t:a
 reset_dirs
@@ -869,7 +866,7 @@ reset_dirs
 seed lq1 "$(lgj '{"plan_phase":"t:m","phase":"quarantine","strikes":3}')"
 hook 'marker: migrated quarantined label session-start' 0 session-start '{"session_id":"lq1"}'
 check 'marker: migration writes the marker for a quarantined legacy label' test -f "$COMPAS_STATE_DIR/quarantine/t:m.json"
-hook 'marker: migrated quarantined label denied at dispatch' 2 pretool "$(mainagent general-purpose haiku "$(P t:m)" | jq -c '.session_id="lq1"')" 'compas:'
+hook 'marker: migrated quarantined label denied at dispatch' 2 pretool "$(mainagent logic haiku "$(P t:m)" | jq -c '.session_id="lq1"')" 'compas:'
 rc 2 'marker: migrated quarantined label phase refused' bash "$G" phase --session lq1 t:m
 reset_dirs
 seed lq2 "$(lgj '{"plan_phase":"bad label","phase":"quarantine","strikes":3}')"
@@ -877,20 +874,20 @@ hook 'marker: migrated quarantined legacy:<hex12> session-start' 0 session-start
 k2=$(jq -r '.tracks | keys[0]' "$COMPAS_STATE_DIR/lq2.json" 2>/dev/null)
 n=$((n+1)); [[ $k2 == legacy:* ]] || fail "legacy key: got [$k2]"
 check 'marker: legacy key marker written' test -f "$COMPAS_STATE_DIR/quarantine/$k2.json"
-hook 'marker: legacy key denied at dispatch' 2 pretool "$(mainagent general-purpose haiku "$(P "$k2")" | jq -c '.session_id="lq2"')" 'compas:'
+hook 'marker: legacy key denied at dispatch' 2 pretool "$(mainagent logic haiku "$(P "$k2")" | jq -c '.session_id="lq2"')" 'compas:'
 rc 2 'marker: legacy key phase refused' bash "$G" phase --session lq2 "$k2"
 for sc in 3 1000000000; do
   reset_dirs
   seed "ms$sc" "$(lgj "{\"plan_phase\":\"t:m$sc\",\"phase\":\"execute\",\"strikes\":$sc}")"
   hook "migrated strikes $sc: session-start" 0 session-start "{\"session_id\":\"ms$sc\"}"
-  hook "migrated strikes $sc: quarantined at next dispatch" 2 pretool "$(mainagent general-purpose opus "$(P "t:m$sc")" | jq -c ".session_id=\"ms$sc\"")" 'compas:'
+  hook "migrated strikes $sc: quarantined at next dispatch" 2 pretool "$(mainagent logic opus "$(P "t:m$sc")" | jq -c ".session_id=\"ms$sc\"")" 'compas:'
   check "migrated strikes $sc: marker written" test -f "$COMPAS_STATE_DIR/quarantine/t:m$sc.json"
   ok_entry "migrated strikes $sc: quarantine, last_fail null" "ms$sc" "t:m$sc" '.phase == "quarantine" and .last_fail == null'
 done
 reset_dirs
 seed ms2 "$(lgj '{"plan_phase":"t:m2","phase":"execute","strikes":2}')"
 hook 'migrated strikes 2: session-start' 0 session-start '{"session_id":"ms2"}'
-hook 'migrated strikes 2: allowed at its ladder grade' 0 pretool "$(mainagent general-purpose opus "$(P t:m2)" | jq -c '.session_id="ms2"')"
+hook 'migrated strikes 2: allowed at its ladder grade' 0 pretool "$(mainagent logic opus "$(P t:m2)" | jq -c '.session_id="ms2"')"
 check 'migrated strikes 2: no marker' test ! -e "$COMPAS_STATE_DIR/quarantine/t:m2.json"
 for lb in '.' '..'; do
   reset_dirs
@@ -903,21 +900,21 @@ for lb in '.' '..'; do
 done
 reset_dirs
 cstate s1 "$(jq -nc --argjson a "$(E execute 3)" --argjson b "$(E execute 3)" '{"...":$a,"a.b":$b}')"
-hook 'marker: label ... dispatch denied' 2 pretool "$(mainagent general-purpose opus "$(P '...')")" 'compas:'
-hook 'marker: label a.b dispatch denied' 2 pretool "$(mainagent general-purpose opus "$(P a.b)")" 'compas:'
+hook 'marker: label ... dispatch denied' 2 pretool "$(mainagent logic opus "$(P '...')")" 'compas:'
+hook 'marker: label a.b dispatch denied' 2 pretool "$(mainagent logic opus "$(P a.b)")" 'compas:'
 check 'marker: label ... uses ....json' test -f "$COMPAS_STATE_DIR/quarantine/....json"
 check 'marker: label a.b uses a.b.json' test -f "$COMPAS_STATE_DIR/quarantine/a.b.json"
 reset_dirs
-hook 'marker: rejected label . denied with no marker' 2 pretool "$(mainagent general-purpose opus "$(P .)")" 'compas:'
+hook 'marker: rejected label . denied with no marker' 2 pretool "$(mainagent logic opus "$(P .)")" 'compas:'
 check 'marker: no marker file for label .' test ! -e "$COMPAS_STATE_DIR/quarantine/..json"
 check 'marker: no marker file for label ..' test ! -e "$COMPAS_STATE_DIR/quarantine/...json"
 
 # ---- Learning FAILs and deferred quarantine (spec Requirements 5 and 13; plan Phase 3 learning task) ----
 # LRN NAME RC ARGS...: learning CLI with --session s1, no stdin. Stdout and stderr are kept in scratch files.
 LRN() { local name=$1 exp=$2 got; shift 2; bash "$G" learning --session s1 "$@" </dev/null >"$T/scratch/lo" 2>"$T/scratch/le"; got=$?; n=$((n+1)); [[ $got == "$exp" ]] || fail "$name expected rc=$exp got=$got: $(cat "$T/scratch/le")"; }
-# FAILG NAME: Teacher FAIL stop on t:g (transcript labelled t:g). PG NAME RC MODEL [MSG]: general-purpose dispatch on t:g.
-FAILG() { hook "$1" 0 subagent-stop "$(stp codex:codex-rescue $'x\nVERDICT: FAIL' "$(LT g)")"; }
-PG() { hook "$1" "$2" pretool "$(mainagent general-purpose "$3" "$(P t:g)")" "${@:4}"; }
+# FAILG NAME: Teacher FAIL stop on t:g (transcript labelled t:g). PG NAME RC MODEL [MSG]: logic dispatch on t:g.
+FAILG() { hook "$1" 0 subagent-stop "$(stp action $'x\nVERDICT: FAIL' "$(LT g)")"; }
+PG() { hook "$1" "$2" pretool "$(mainagent logic "$3" "$(P t:g)")" "${@:4}"; }
 reset_dirs
 cstate s1 "$(jq -nc --argjson g "$(E grade 2)" '{"t:g":$g}')"
 FAILG 'counted FAIL: strike, execute, open counted FAIL, no marker'
@@ -990,7 +987,7 @@ same 'no open FAIL (fresh entry): no change'
 n=$((n+1)); [[ -s $T/scratch/le ]] || fail 'no open FAIL: no note on stderr'
 reset_dirs
 cstate s1 "$(jq -nc --argjson g "$(E grade 1)" '{"t:g":$g}')"
-hook 'no open FAIL: PASS stop' 0 subagent-stop "$(stp codex:codex-rescue $'VERDICT: PASS' "$(LT g)")"
+hook 'no open FAIL: PASS stop' 0 subagent-stop "$(stp action $'VERDICT: PASS' "$(LT g)")"
 ok_entry 'no open FAIL: PASS sets last_fail null' s1 't:g' '.phase == "done" and .last_fail == null'
 keep
 LRN 'no open FAIL (after PASS): exit 1' 1 t:g
@@ -1052,8 +1049,8 @@ ok_entry 'other label: t:b untouched' s1 't:b' '.strikes == 2 and .last_fail == 
 ok_entry 'other label: t:a reversed' s1 't:a' '.strikes == 1 and .last_fail == {"class":"learning","open":true}'
 reset_dirs
 cstate s1 "$(jq -nc --argjson a "$(E execute 3 '{"last_fail":{"class":"counted","open":true}}')" --argjson b "$(E execute 1)" '{"t:a":$a,"t:b":$b}')"
-hook 'other label: t:a quarantined at dispatch' 2 pretool "$(mainagent general-purpose opus "$(P t:a)")" 'compas:'
-hook 'other label: t:b dispatch unaffected' 0 pretool "$(mainagent general-purpose sonnet "$(P t:b)")"
+hook 'other label: t:a quarantined at dispatch' 2 pretool "$(mainagent logic opus "$(P t:a)")" 'compas:'
+hook 'other label: t:b dispatch unaffected' 0 pretool "$(mainagent logic sonnet "$(P t:b)")"
 check 'other label: no t:b marker' test ! -e "$COMPAS_STATE_DIR/quarantine/t:b.json"
 
 # ---- Session-id precedence matrix for phase, reset and learning (spec Requirement 8 CLI) ----
@@ -1139,7 +1136,7 @@ lockfree() {
 # label whose lock another process holds must wait for it (timeout 124), not decide on the unlocked state.
 gate_seed
 lockheld t:a 3 || fail 'F1: could not hold the t:a label lock'
-pl=$(mainagent general-purpose haiku "$(P t:a)")
+pl=$(mainagent logic haiku "$(P t:a)")
 printf '%s' "$pl" | timeout 1 bash "$G" pretool >"$T/scratch/out" 2>"$T/scratch/err"; got=$?
 n=$((n+1)); [[ $got == 124 ]] || fail "F1: main dispatch decided without waiting for the t:a label lock (rc=$got)"
 wait "$LHP"; lockfree t:a || fail 'F1: t:a label lock still held after the holder exited'
@@ -1160,7 +1157,7 @@ done
 # collide with a valid label, so each of these names an entry in execute and is allowed for haiku at strikes 0.
 for w in invalid none ok unknown; do
   cstate s1 "$(jq -nc --arg w "$w" --argjson a "$(E execute 0)" '{($w): $a}')"
-  hook "F3: track named $w is allowed" 0 pretool "$(mainagent general-purpose haiku "$(P "$w")")"
+  hook "F3: track named $w is allowed" 0 pretool "$(mainagent logic haiku "$(P "$w")")"
 done
 
 # F5 (spec Requirement 5, Locking; reset): an absent label with a marker left for it loses the marker and gains no entry.
@@ -1219,7 +1216,7 @@ n=$((n+1)); [[ $got == 124 ]] || fail "P: phase with quarantine/ absent did not 
 wait "$DHP"; dirfree || fail 'P: state directory lock still held after the holder exited'
 gate_seed
 dirhold 3 || fail 'P: could not hold the state directory lock (dispatch)'
-printf '%s' "$(mainagent general-purpose haiku "$(P t:a)")" | timeout 1 bash "$G" pretool >"$T/scratch/out" 2>"$T/scratch/err"; got=$?
+printf '%s' "$(mainagent logic haiku "$(P t:a)")" | timeout 1 bash "$G" pretool >"$T/scratch/out" 2>"$T/scratch/err"; got=$?
 n=$((n+1)); [[ $got == 124 ]] || fail "P: main dispatch with quarantine/ absent did not wait for the held lock (rc=$got)"
 wait "$DHP"; dirfree || fail 'P: state directory lock still held after the dispatch holder exited'
 
@@ -1308,7 +1305,7 @@ vtraw() {
   local ph st pl
   case $4 in done) ph=done st=0 ;; fail) ph=execute st=1 ;; same) ph=grade st=0 ;; esac
   seed_vt
-  pl=$(printf '{"session_id":"s1","cwd":"%s","agent_type":"codex:codex-rescue","last_assistant_message":"%s","agent_transcript_path":"%s"}' "$T/scratch" "$2" "$3")
+  pl=$(printf '{"session_id":"s1","cwd":"%s","agent_type":"action","last_assistant_message":"%s","agent_transcript_path":"%s"}' "$T/scratch" "$2" "$3")
   hook "verdict raw $1" 0 subagent-stop "$pl"
   ok_entry "verdict raw $1" s1 't:a' ".phase == \"$ph\" and .strikes == $st"
   ok_entry "verdict raw $1 other track" s1 't:b' '.phase == "execute" and .strikes == 1 and .executed == false'
@@ -1332,8 +1329,8 @@ vt 'clean message PASS still decides (no NUL)' 'VERDICT: PASS' "$TR/V-nohb.jsonl
 # ---- Re-gate 5: every state combination of the quarantine trigger. A seeded entry in phase quarantine with strikes >= 3 and
 # no marker is denied AND gets its marker (spec Requirement 5: the marker is written whenever strikes >= 3), so a new
 # session cannot recreate the label. Each combination is seeded directly, not reached by a transition.
-dq_s1() { printf '%s' "$(mainagent general-purpose haiku "$(P t:q)")" | bash "$G" pretool >"$T/scratch/out" 2>"$T/scratch/err"; }
-dq_s2() { printf '%s' "$(mainagent general-purpose haiku "$(P t:q)" | jq -c '.session_id = "s2"')" | bash "$G" pretool >"$T/scratch/out" 2>"$T/scratch/err"; }
+dq_s1() { printf '%s' "$(mainagent logic haiku "$(P t:q)")" | bash "$G" pretool >"$T/scratch/out" 2>"$T/scratch/err"; }
+dq_s2() { printf '%s' "$(mainagent logic haiku "$(P t:q)" | jq -c '.session_id = "s2"')" | bash "$G" pretool >"$T/scratch/out" 2>"$T/scratch/err"; }
 for st in 3 5; do
   reset_dirs
   cstate s1 "$(jq -nc --argjson q "$(E quarantine "$st")" --argjson a "$(E execute 0)" '{"t:q":$q,"t:a":$a}')"
@@ -1380,34 +1377,34 @@ n=$((n+1)); [[ $got == 2 ]] || fail "Q: quarantine phase with strikes 2 and no m
 # agent_transcript_path carries a suffix reads no transcript (no change). Each deny has an allowed baseline beside it. ----
 exact_seed() { cstate s1 "$(jq -nc --argjson a "$(E execute 0)" '{"t:a":$a}')"; }
 exact_seed
-hook 'exact: base main dispatch allowed' 0 pretool "$(mainagent general-purpose haiku "$(P t:a)")"
+hook 'exact: base main dispatch allowed' 0 pretool "$(mainagent logic haiku "$(P t:a)")"
 exact_seed
-hook 'exact: base subagent-stop allowed' 0 subagent-stop "$(stp general-purpose 'no verdict' "$(LT a)")"
+hook 'exact: base subagent-stop allowed' 0 subagent-stop "$(stp logic 'no verdict' "$(LT a)")"
 for esc in '\n' '\r' '\t' ' '; do
   hook "exact: session-start session_id ends $esc denied" 2 session-start "$(jq -c ".session_id = \"ss1$esc\"" <<<'{"session_id":"x"}')"
   check "exact: session-start session_id ends $esc wrote no state" bash -c "! ls '$COMPAS_STATE_DIR' 2>/dev/null | grep -q '^ss1'"
-  exact_seed; hook "exact: main pretool session_id ends $esc denied" 2 pretool "$(jq -c ".session_id += \"$esc\"" <<<"$(mainagent general-purpose haiku "$(P t:a)")")"
-  exact_seed; hook "exact: subagent-stop session_id ends $esc denied" 2 subagent-stop "$(jq -c ".session_id += \"$esc\"" <<<"$(stp general-purpose 'no verdict' "$(LT a)")")"
-  exact_seed; hook "exact: main pretool tool_name ends $esc denied" 2 pretool "$(jq -c ".tool_name += \"$esc\"" <<<"$(mainagent general-purpose haiku "$(P t:a)")")"
-  exact_seed; hook "exact: main pretool subagent_type ends $esc denied" 2 pretool "$(jq -c ".tool_input.subagent_type += \"$esc\"" <<<"$(mainagent general-purpose haiku "$(P t:a)")")"
-  exact_seed; hook "exact: main pretool model ends $esc denied" 2 pretool "$(jq -c ".tool_input.model += \"$esc\"" <<<"$(mainagent general-purpose haiku "$(P t:a)")")"
+  exact_seed; hook "exact: main pretool session_id ends $esc denied" 2 pretool "$(jq -c ".session_id += \"$esc\"" <<<"$(mainagent logic haiku "$(P t:a)")")"
+  exact_seed; hook "exact: subagent-stop session_id ends $esc denied" 2 subagent-stop "$(jq -c ".session_id += \"$esc\"" <<<"$(stp logic 'no verdict' "$(LT a)")")"
+  exact_seed; hook "exact: main pretool tool_name ends $esc denied" 2 pretool "$(jq -c ".tool_name += \"$esc\"" <<<"$(mainagent logic haiku "$(P t:a)")")"
+  exact_seed; hook "exact: main pretool subagent_type ends $esc denied" 2 pretool "$(jq -c ".tool_input.subagent_type += \"$esc\"" <<<"$(mainagent logic haiku "$(P t:a)")")"
+  exact_seed; hook "exact: main pretool model ends $esc denied" 2 pretool "$(jq -c ".tool_input.model += \"$esc\"" <<<"$(mainagent logic haiku "$(P t:a)")")"
   mexp=2; [[ $esc == '\n' || $esc == '\r' ]] && mexp=0  # a newline ends the marker line; CR is the one allowed suffix
-  exact_seed; hook "exact: main pretool marker line ends $esc (exact marker rule)" "$mexp" pretool "$(jq -c ".tool_input.prompt = \"TRACK: t:a$esc\\nbody\"" <<<"$(mainagent general-purpose haiku x)")"
-  exact_seed; hook "exact: stop agent_transcript_path ends $esc: no transcript read, exit 0" 0 subagent-stop "$(jq -c ".agent_transcript_path += \"$esc\"" <<<"$(stp general-purpose 'VERDICT: PASS' "$(LT a)")")"
+  exact_seed; hook "exact: main pretool marker line ends $esc (exact marker rule)" "$mexp" pretool "$(jq -c ".tool_input.prompt = \"TRACK: t:a$esc\\nbody\"" <<<"$(mainagent logic haiku x)")"
+  exact_seed; hook "exact: stop agent_transcript_path ends $esc: no transcript read, exit 0" 0 subagent-stop "$(jq -c ".agent_transcript_path += \"$esc\"" <<<"$(stp logic 'VERDICT: PASS' "$(LT a)")")"
   ok_entry "exact: stop agent_transcript_path ends $esc leaves the entry" s1 't:a' '.phase == "execute" and .strikes == 0'
 done
 # A trailing CR on the marker line is the one allowed suffix; the body may end in a newline.
-exact_seed; hook 'exact: main marker line ends CR allowed' 0 pretool "$(jq -c '.tool_input.prompt = "TRACK: t:a\r\nbody"' <<<"$(mainagent general-purpose haiku x)")"
+exact_seed; hook 'exact: main marker line ends CR allowed' 0 pretool "$(jq -c '.tool_input.prompt = "TRACK: t:a\r\nbody"' <<<"$(mainagent logic haiku x)")"
 # cwd with a trailing newline is kept verbatim (no such directory here, so the Git root falls back to it): the dispatch is
 # still judged on its other fields.
-exact_seed; hook 'exact: main pretool cwd ends newline still judged (allowed)' 0 pretool "$(jq -c '.cwd += "\n"' <<<"$(mainagent general-purpose haiku "$(P t:a)")")"
+exact_seed; hook 'exact: main pretool cwd ends newline still judged (allowed)' 0 pretool "$(jq -c '.cwd += "\n"' <<<"$(mainagent logic haiku "$(P t:a)")")"
 # A non-Teacher agent_type with a trailing newline must not be treated as the Teacher on a grade entry.
 seed_vt
-hook 'exact: stop agent_type with a trailing newline is not the Teacher' 0 subagent-stop "$(jq -c '.agent_type += "\n"' <<<"$(stp codex:codex-rescue 'VERDICT: PASS' "$(LT a)")")"
+hook 'exact: stop agent_type with a trailing newline is not the Teacher' 0 subagent-stop "$(jq -c '.agent_type += "\n"' <<<"$(stp action 'VERDICT: PASS' "$(LT a)")")"
 ok_entry 'exact: Teacher-like agent_type with a newline leaves the grade entry' s1 't:a' '.phase == "grade" and .strikes == 0'
 
 # ---- Re-gate 9 (learning FAIL): every allowed main-thread dispatch closes an open FAIL (spec Requirements 5 and 13). The
-# Explore-haiku allow path has its cases above; restart, restart_recon and allow_recon each get one here. Each case seeds an
+# Explore-haiku allow path has its cases above; restart gets one here. Each case seeds an
 # open counted FAIL, runs one allowed dispatch, then checks the FAIL is closed and learning exits 1 without reversing a strike.
 reset_dirs
 cstate s1 "$(jq -nc --argjson d "$(E done 2 '{"last_fail":{"class":"counted","open":true}}')" '{"t:d":$d}')"
@@ -1416,20 +1413,13 @@ ok_entry 'restart: explore, strikes 0' s1 't:d' '.phase == "explore" and .strike
 ok_entry 'restart: open FAIL closed, class kept' s1 't:d' '.last_fail == {"class":"counted","open":false}'
 LRN 'restart: learning after the dispatch exits 1 (no open FAIL)' 1 t:d
 ok_entry 'restart: learning changed nothing' s1 't:d' '.strikes == 0 and .last_fail == {"class":"counted","open":false}'
+# The READ-ONLY logic recon fallback is gone: logic haiku with READ-ONLY is denied from done and from explore.
 reset_dirs
 cstate s1 "$(jq -nc --argjson d "$(E done 2 '{"last_fail":{"class":"counted","open":true}}')" '{"t:d":$d}')"
-hook 'restart_recon: allowed READ-ONLY haiku recon from done' 0 pretool "$(mainagent general-purpose haiku $'TRACK: t:d\nREAD-ONLY recon')"
-ok_entry 'restart_recon: explore, strikes 0, recon_pending' s1 't:d' '.phase == "explore" and .strikes == 0 and .recon_pending == true'
-ok_entry 'restart_recon: open FAIL closed, class kept' s1 't:d' '.last_fail == {"class":"counted","open":false}'
-LRN 'restart_recon: learning after the dispatch exits 1 (no open FAIL)' 1 t:d
-ok_entry 'restart_recon: learning changed nothing' s1 't:d' '.strikes == 0 and .last_fail == {"class":"counted","open":false}'
+hook 'no recon fallback: logic READ-ONLY haiku denied from done' 2 pretool "$(mainagent logic haiku $'TRACK: t:d\nREAD-ONLY recon')"
 reset_dirs
 cstate s1 "$(jq -nc --argjson e "$(E explore 1 '{"last_fail":{"class":"counted","open":true}}')" '{"t:e":$e}')"
-hook 'allow_recon: allowed READ-ONLY haiku recon in explore' 0 pretool "$(mainagent general-purpose haiku $'TRACK: t:e\nREAD-ONLY recon')"
-ok_entry 'allow_recon: explore, strikes 1, recon_pending' s1 't:e' '.phase == "explore" and .strikes == 1 and .recon_pending == true'
-ok_entry 'allow_recon: open FAIL closed, class kept' s1 't:e' '.last_fail == {"class":"counted","open":false}'
-LRN 'allow_recon: learning after the dispatch exits 1 (no open FAIL)' 1 t:e
-ok_entry 'allow_recon: learning reversed no strike' s1 't:e' '.strikes == 1 and .last_fail == {"class":"counted","open":false}'
+hook 'no recon fallback: logic READ-ONLY haiku denied in explore' 2 pretool "$(mainagent logic haiku $'TRACK: t:e\nREAD-ONLY recon')"
 
 # ---- Re-gate 10 (learning FAIL, fresh Grade 1 attempt; spec Requirements 3, 4 and 6): every denial and stop note names its
 # required elements, and the overlapping conditions are tested as combinations: session state (present, absent, corrupt) x
@@ -1451,33 +1441,33 @@ for st in present absent corrupt; do
     [[ $st == present && $k == good ]] && continue
     case $k in none|rel|missing) nd='TRACK: (unresolved)' ;; zz) nd='TRACK: t:zz' ;; good) nd='TRACK: t:a' ;; esac
     r10st "$st"
-    hook "r10 child $st x $k: denied, TRACK and labels" 2 pretool "$(childagent general-purpose haiku "$(P t:a)" "$(r10p "$k")")" "$nd" "$(r10lab "$st")"
+    hook "r10 child $st x $k: denied, TRACK and labels" 2 pretool "$(childagent logic haiku "$(P t:a)" "$(r10p "$k")")" "$nd" "$(r10lab "$st")"
   done
   # Prompt label x transcript label: an unknown transcript label with a different prompt label, and a known transcript
   # label with a different prompt label. Both name their TRACK label and the labels, whatever the state.
-  r10st "$st"; hook "r10 child $st x unknown zz x prompt t:a: TRACK: t:zz and labels" 2 pretool "$(childagent general-purpose haiku "$(P t:a)" "$(r10p zz)")" 'TRACK: t:zz' "$(r10lab "$st")"
-  r10st "$st"; hook "r10 child $st x known t:a x prompt t:b: TRACK: t:a and labels" 2 pretool "$(childagent general-purpose haiku "$(P t:b)" "$(r10p good)")" 'TRACK: t:a' "$(r10lab "$st")"
+  r10st "$st"; hook "r10 child $st x unknown zz x prompt t:a: TRACK: t:zz and labels" 2 pretool "$(childagent logic haiku "$(P t:a)" "$(r10p zz)")" 'TRACK: t:zz' "$(r10lab "$st")"
+  r10st "$st"; hook "r10 child $st x known t:a x prompt t:b: TRACK: t:a and labels" 2 pretool "$(childagent logic haiku "$(P t:b)" "$(r10p good)")" 'TRACK: t:a' "$(r10lab "$st")"
 done
 # Main thread: no marker, a malformed marker and an unknown label each name TRACK and the labels, on every state.
 for st in present absent corrupt; do
-  r10st "$st"; hook "r10 main $st: no marker denied with TRACK and labels" 2 pretool "$(mainagent general-purpose haiku 'no marker here')" 'TRACK: (unresolved)' "$(r10lab "$st")"
-  r10st "$st"; hook "r10 main $st: malformed marker denied with TRACK and labels" 2 pretool "$(mainagent general-purpose haiku $'TRACK: t:a \nbody')" 'TRACK: (unresolved)' "$(r10lab "$st")"
-  r10st "$st"; hook "r10 main $st: marker t:zz denied with TRACK: t:zz and labels" 2 pretool "$(mainagent general-purpose haiku "$(P t:zz)")" 'TRACK: t:zz' "$(r10lab "$st")"
-  if [[ $st != present ]]; then r10st "$st"; hook "r10 main $st: marker t:a denied with TRACK: t:a and labels" 2 pretool "$(mainagent general-purpose haiku "$(P t:a)")" 'TRACK: t:a' "$(r10lab "$st")"; fi
+  r10st "$st"; hook "r10 main $st: no marker denied with TRACK and labels" 2 pretool "$(mainagent logic haiku 'no marker here')" 'TRACK: (unresolved)' "$(r10lab "$st")"
+  r10st "$st"; hook "r10 main $st: malformed marker denied with TRACK and labels" 2 pretool "$(mainagent logic haiku $'TRACK: t:a \nbody')" 'TRACK: (unresolved)' "$(r10lab "$st")"
+  r10st "$st"; hook "r10 main $st: marker t:zz denied with TRACK: t:zz and labels" 2 pretool "$(mainagent logic haiku "$(P t:zz)")" 'TRACK: t:zz' "$(r10lab "$st")"
+  if [[ $st != present ]]; then r10st "$st"; hook "r10 main $st: marker t:a denied with TRACK: t:a and labels" 2 pretool "$(mainagent logic haiku "$(P t:a)")" 'TRACK: t:a' "$(r10lab "$st")"; fi
 done
 # Stop notes (Requirement 6, exact text): unresolved, absent state and unknown label each print the one note and exit 0.
-r10st present; hook 'r10 stop unresolved: exit 0' 0 subagent-stop "$(stp general-purpose '' -)"
+r10st present; hook 'r10 stop unresolved: exit 0' 0 subagent-stop "$(stp logic '' -)"
 exact_err 'r10 stop unresolved (present)' 'compas: subagent stop with no resolvable TRACK: (unresolved); state unchanged'
-r10st present; hook 'r10 stop rejected path: exit 0' 0 subagent-stop "$(stp general-purpose '' "$(r10p rel)")"
+r10st present; hook 'r10 stop rejected path: exit 0' 0 subagent-stop "$(stp logic '' "$(r10p rel)")"
 exact_err 'r10 stop rejected path (present)' 'compas: subagent stop with no resolvable TRACK: (unresolved); state unchanged'
-r10st absent; hook 'r10 stop unresolved (absent): exit 0' 0 subagent-stop "$(stp general-purpose '' "$(r10p missing)")"
+r10st absent; hook 'r10 stop unresolved (absent): exit 0' 0 subagent-stop "$(stp logic '' "$(r10p missing)")"
 exact_err 'r10 stop missing transcript (absent)' 'compas: subagent stop with no resolvable TRACK: (unresolved); state unchanged'
-r10st corrupt; hook 'r10 stop unresolved (corrupt): exit 0' 0 subagent-stop "$(stp general-purpose '' "$(r10p none)")"
+r10st corrupt; hook 'r10 stop unresolved (corrupt): exit 0' 0 subagent-stop "$(stp logic '' "$(r10p none)")"
 exact_err 'r10 stop unresolved (corrupt)' 'compas: subagent stop with no resolvable TRACK: (unresolved); state unchanged'
-r10st present; hook 'r10 stop unknown zz (present): exit 0' 0 subagent-stop "$(stp general-purpose '' "$(r10p zz)")"
+r10st present; hook 'r10 stop unknown zz (present): exit 0' 0 subagent-stop "$(stp logic '' "$(r10p zz)")"
 exact_err 'r10 stop unknown label (present)' 'compas: subagent stop with no resolvable TRACK: t:zz; state unchanged'
 cmp -s "$T/scratch/r10.json" "$COMPAS_STATE_DIR/s1.json"; n=$((n+1)); [[ $? == 0 ]] || fail 'r10 stop unknown label: state changed'
-r10st absent; hook 'r10 stop absent state, known label t:a: exit 0' 0 subagent-stop "$(stp general-purpose '' "$(r10p good)")"
+r10st absent; hook 'r10 stop absent state, known label t:a: exit 0' 0 subagent-stop "$(stp logic '' "$(r10p good)")"
 exact_err 'r10 stop absent state (known label t:a)' 'compas: subagent stop with no resolvable TRACK: t:a; state unchanged'
 
 # ---- Re-gate 11 (learning FAIL; spec Requirements 4 and 6). (a) A malformed child marker is judged on the ordered child path,
@@ -1495,15 +1485,15 @@ for st in present absent corrupt; do
       good) nd='TRACK: t:a'
         case $st in present) why='the child TRACK marker is not an exact valid label line' ;; absent) why='no compas state' ;; corrupt) why='bad compas state' ;; esac ;;
     esac
-    hook "r11 malformed marker x $st x $k: denied by the ordered child path" 2 pretool "$(childagent general-purpose haiku "$MAL" "$(r10p "$k")")" "$nd" "$why" "$(r10lab "$st")"
+    hook "r11 malformed marker x $st x $k: denied by the ordered child path" 2 pretool "$(childagent logic haiku "$MAL" "$(r10p "$k")")" "$nd" "$why" "$(r10lab "$st")"
   done
 done
 # Exact text for the two pairs the learning FAIL named: malformed marker + missing transcript, malformed marker + unknown label.
-r10st present; hook 'r11 malformed + missing transcript: denied' 2 pretool "$(childagent general-purpose haiku "$MAL" "$(r10p missing)")" 'TRACK: (unresolved)'
+r10st present; hook 'r11 malformed + missing transcript: denied' 2 pretool "$(childagent logic haiku "$MAL" "$(r10p missing)")" 'TRACK: (unresolved)'
 exact_err 'r11 malformed + missing transcript: exact text' "compas: TRACK: (unresolved); child call has no resolvable transcript label (transcript_path absent, unreadable, outside the root, or without a TRACK marker); $R10L"
-r10st present; hook 'r11 malformed + unknown zz: denied' 2 pretool "$(childagent general-purpose haiku "$MAL" "$(r10p zz)")" 'TRACK: t:zz'
+r10st present; hook 'r11 malformed + unknown zz: denied' 2 pretool "$(childagent logic haiku "$MAL" "$(r10p zz)")" 'TRACK: t:zz'
 exact_err 'r11 malformed + unknown zz: exact text' "compas: TRACK: t:zz; unknown transcript label; $R10L"
-r10st present; hook 'r11 malformed + known t:a: denied' 2 pretool "$(childagent general-purpose haiku "$MAL" "$(r10p good)")" 'TRACK: t:a'
+r10st present; hook 'r11 malformed + known t:a: denied' 2 pretool "$(childagent logic haiku "$MAL" "$(r10p good)")" 'TRACK: t:a'
 exact_err 'r11 malformed + known t:a: exact text' "compas: TRACK: t:a; the child TRACK marker is not an exact valid label line; $R10L"
 
 # ---- Re-gate 11 (learning FAIL; spec Requirement 6): a no-op stop writes nothing. The state file keeps its bytes, inode and
@@ -1513,26 +1503,26 @@ TNV='compas: grade-phase Teacher stop yielded no VERDICT line; state unchanged'
 noop_snap() { touch -d '2000-01-01T00:00:00Z' "$COMPAS_STATE_DIR/s1.json"; cp -- "$COMPAS_STATE_DIR/s1.json" "$T/scratch/noop.copy"; stat -c '%i %Y' "$COMPAS_STATE_DIR/s1.json" >"$T/scratch/noop.stat"; }
 noop_same() { n=$((n+1)); cmp -s "$T/scratch/noop.copy" "$COMPAS_STATE_DIR/s1.json" && [[ $(stat -c '%i %Y' "$COMPAS_STATE_DIR/s1.json") == "$(cat "$T/scratch/noop.stat")" ]] || fail "$1: state bytes, inode or mtime changed"; }
 reset_dirs; seed_vt; noop_snap
-hook 'noop teacher no message verdict (grade): exit 0' 0 subagent-stop "$(stp codex:codex-rescue 'the review is still running' "$(LT a)")"
+hook 'noop teacher no message verdict (grade): exit 0' 0 subagent-stop "$(stp action 'the review is still running' "$(LT a)")"
 exact_err 'noop teacher no verdict: Teacher note' "$TNV"; noop_same 'noop teacher no verdict'
 reset_dirs; seed_vt; noop_snap
-hook 'noop teacher VERDICT-like but not a verdict (grade): exit 0' 0 subagent-stop "$(stp codex:codex-rescue $'x\nVERDICT: MAYBE' "$(LT a)")"
+hook 'noop teacher VERDICT-like but not a verdict (grade): exit 0' 0 subagent-stop "$(stp action $'x\nVERDICT: MAYBE' "$(LT a)")"
 exact_err 'noop teacher malformed verdict: Teacher note' "$TNV"; noop_same 'noop teacher malformed verdict'
 reset_dirs; seed_vt; noop_snap
-hook 'noop teacher empty message, no handback (grade): exit 0' 0 subagent-stop "$(stp codex:codex-rescue '' "$(LT a)")"
+hook 'noop teacher empty message, no handback (grade): exit 0' 0 subagent-stop "$(stp action '' "$(LT a)")"
 exact_err 'noop teacher empty message: Teacher note' "$TNV"; noop_same 'noop teacher empty message'
 reset_dirs; seed_vt; noop_snap
-hook 'noop general-purpose stop in grade: exit 0' 0 subagent-stop "$(stp general-purpose 'x' "$(LT a)")"
+hook 'noop logic stop in grade: exit 0' 0 subagent-stop "$(stp logic 'x' "$(LT a)")"
 exact_err 'noop student stop in grade: generic note' 'compas: stop: no transition for t:a in phase grade; state unchanged'; noop_same 'noop student stop in grade'
 reset_dirs; seed_vt; noop_snap
 hook 'noop Explore stop in execute: exit 0' 0 subagent-stop "$(stp Explore 'x' "$(LT b)")"
 exact_err 'noop explore stop in execute: generic note' 'compas: stop: no transition for t:b in phase execute; state unchanged'; noop_same 'noop explore stop in execute'
 reset_dirs; seed_vt; noop_snap
-hook 'noop Teacher stop in execute (not grade): exit 0' 0 subagent-stop "$(stp codex:codex-rescue $'x\nVERDICT: PASS' "$(LT b)")"
+hook 'noop Teacher stop in execute (not grade): exit 0' 0 subagent-stop "$(stp action $'x\nVERDICT: PASS' "$(LT b)")"
 exact_err 'noop teacher stop in execute: generic note' 'compas: stop: no transition for t:b in phase execute; state unchanged'; noop_same 'noop teacher stop in execute'
 # The Teacher note is for grade only: a Teacher stop with no verdict on a non-grade entry is a generic no-op.
 reset_dirs; seed_vt; noop_snap
-hook 'noop Teacher no verdict in execute: exit 0' 0 subagent-stop "$(stp codex:codex-rescue 'no verdict' "$(LT b)")"
+hook 'noop Teacher no verdict in execute: exit 0' 0 subagent-stop "$(stp action 'no verdict' "$(LT b)")"
 exact_err 'noop teacher no verdict in execute: generic note' 'compas: stop: no transition for t:b in phase execute; state unchanged'; noop_same 'noop teacher no verdict in execute'
 
 # ---- Infrastructure failures on the Agent/Task dispatch path (Teacher gate 14; spec Requirements 3 and 4). Every failure
@@ -1546,28 +1536,28 @@ infra() { # NAME PAYLOAD TRACK_TEXT LABELS_TEXT
 # (a) State-dir creation failure: the state directory path runs through a regular file, so mkdir cannot create it. No state
 # can exist there, so the labels are none.
 reset_dirs; gate_seed; : >"$T/blk"; SD=$COMPAS_STATE_DIR; COMPAS_STATE_DIR=$T/blk/compas
-infra 'inf state-dir creation: child' "$(childagent general-purpose haiku "$(P t:a)" "$(LT a)")" 'TRACK: t:a' 'known labels: none'
-infra 'inf state-dir creation: main' "$(mainagent general-purpose haiku "$(P t:a)")" 'TRACK: t:a' 'known labels: none'
+infra 'inf state-dir creation: child' "$(childagent logic haiku "$(P t:a)" "$(LT a)")" 'TRACK: t:a' 'known labels: none'
+infra 'inf state-dir creation: main' "$(mainagent logic haiku "$(P t:a)")" 'TRACK: t:a' 'known labels: none'
 COMPAS_STATE_DIR=$SD; rm -f -- "$T/blk"
 # (b) s1.lock exists as a directory, so the session lock cannot be opened. The state is readable: the labels are named.
 reset_dirs; gate_seed; mkdir "$COMPAS_STATE_DIR/s1.lock"
-infra 'inf lock as directory: child' "$(childagent general-purpose haiku "$(P t:a)" "$(LT a)")" 'TRACK: t:a' "$R10L"
-infra 'inf lock as directory: main' "$(mainagent general-purpose haiku "$(P t:a)")" 'TRACK: t:a' "$R10L"
+infra 'inf lock as directory: child' "$(childagent logic haiku "$(P t:a)" "$(LT a)")" 'TRACK: t:a' "$R10L"
+infra 'inf lock as directory: main' "$(mainagent logic haiku "$(P t:a)")" 'TRACK: t:a' "$R10L"
 rmdir "$COMPAS_STATE_DIR/s1.lock"
 # (c) Unreadable state file (mode 000): the state cannot be validated, so no labels can be read.
 reset_dirs; gate_seed; chmod 000 "$COMPAS_STATE_DIR/s1.json"
-infra 'inf unreadable state: child' "$(childagent general-purpose haiku "$(P t:a)" "$(LT a)")" 'TRACK: t:a' 'known labels: none'
-infra 'inf unreadable state: main' "$(mainagent general-purpose haiku "$(P t:a)")" 'TRACK: t:a' 'known labels: none'
+infra 'inf unreadable state: child' "$(childagent logic haiku "$(P t:a)" "$(LT a)")" 'TRACK: t:a' 'known labels: none'
+infra 'inf unreadable state: main' "$(mainagent logic haiku "$(P t:a)")" 'TRACK: t:a' 'known labels: none'
 chmod 600 "$COMPAS_STATE_DIR/s1.json"
 # (d) Read-only state directory for a fresh session: the session lock file cannot be created; the state is readable.
 reset_dirs; gate_seed; cp "$COMPAS_STATE_DIR/s1.json" "$COMPAS_STATE_DIR/sr.json"; chmod 500 "$COMPAS_STATE_DIR"
-infra 'inf read-only state dir: child' "$(childagent general-purpose haiku "$(P t:a)" "$(LT a)" | jq -c '.session_id = "sr"')" 'TRACK: t:a' "$R10L"
-infra 'inf read-only state dir: main' "$(mainagent general-purpose haiku "$(P t:a)" | jq -c '.session_id = "sr"')" 'TRACK: t:a' "$R10L"
+infra 'inf read-only state dir: child' "$(childagent logic haiku "$(P t:a)" "$(LT a)" | jq -c '.session_id = "sr"')" 'TRACK: t:a' "$R10L"
+infra 'inf read-only state dir: main' "$(mainagent logic haiku "$(P t:a)" | jq -c '.session_id = "sr"')" 'TRACK: t:a' "$R10L"
 chmod 700 "$COMPAS_STATE_DIR"
 # (e) A tool_name that starts with Agent but is not a plain name (a trailing newline) is still an Agent dispatch: TRACK and labels.
 reset_dirs; gate_seed
-infra 'inf Agent-like tool_name: child' "$(childagent general-purpose haiku "$(P t:a)" "$(LT a)" | jq -c '.tool_name = "Agent\n"')" 'TRACK: t:a' "$R10L"
-infra 'inf Agent-like tool_name: main' "$(mainagent general-purpose haiku "$(P t:a)" | jq -c '.tool_name = "Agent\n"')" 'TRACK: t:a' "$R10L"
+infra 'inf Agent-like tool_name: child' "$(childagent logic haiku "$(P t:a)" "$(LT a)" | jq -c '.tool_name = "Agent\n"')" 'TRACK: t:a' "$R10L"
+infra 'inf Agent-like tool_name: main' "$(mainagent logic haiku "$(P t:a)" | jq -c '.tool_name = "Agent\n"')" 'TRACK: t:a' "$R10L"
 
 # (f) PATH shims reach the three main-thread state-write sites (a child dispatch never writes state, so it never reaches them).
 # Each shim is a real fault: flock that cannot lock, mv that cannot replace the state file, jq that cannot produce the new
@@ -1576,56 +1566,56 @@ REALJQ=$(command -v jq); mkdir -p "$T/shim"; SHIM_PATH=$PATH
 shim() { printf '#!/bin/bash\n%s\n' "$2" >"$T/shim/$1"; chmod +x "$T/shim/$1"; PATH=$T/shim:$SHIM_PATH; }
 unshim() { rm -f -- "$T/shim"/*; PATH=$SHIM_PATH; }
 reset_dirs; gate_seed; shim flock 'exit 1'
-infra 'inf flock failure: child' "$(childagent general-purpose haiku "$(P t:a)" "$(LT a)")" 'TRACK: t:a' "$R10L"
-infra 'inf flock failure: main' "$(mainagent general-purpose haiku "$(P t:a)")" 'TRACK: t:a' "$R10L"
+infra 'inf flock failure: child' "$(childagent logic haiku "$(P t:a)" "$(LT a)")" 'TRACK: t:a' "$R10L"
+infra 'inf flock failure: main' "$(mainagent logic haiku "$(P t:a)")" 'TRACK: t:a' "$R10L"
 unshim
 reset_dirs; gate_seed; shim mv 'exit 1'
-infra 'inf state write failure: main' "$(mainagent general-purpose haiku "$(P t:a)")" 'TRACK: t:a' "$R10L"
+infra 'inf state write failure: main' "$(mainagent logic haiku "$(P t:a)")" 'TRACK: t:a' "$R10L"
 unshim; n=$((n+1)); ls "$COMPAS_STATE_DIR"/.compas.* >/dev/null 2>&1 && fail 'inf state write failure: temp file left behind'
 reset_dirs; gate_seed; : >"$COMPAS_STATE_DIR/s1.lock"; chmod 500 "$COMPAS_STATE_DIR"
-infra 'inf read-only state dir after the session lock: main (label lock site)' "$(mainagent general-purpose haiku "$(P t:a)")" 'TRACK: t:a' "$R10L"
+infra 'inf read-only state dir after the session lock: main (label lock site)' "$(mainagent logic haiku "$(P t:a)")" 'TRACK: t:a' "$R10L"
 chmod 700 "$COMPAS_STATE_DIR"
 reset_dirs; gate_seed; shim jq "[[ \$1 == -er ]] && exit 1; exec $REALJQ \"\$@\""
-infra 'inf state transition failure: main' "$(mainagent general-purpose haiku "$(P t:a)")" 'TRACK: t:a' "$R10L"
+infra 'inf state transition failure: main' "$(mainagent logic haiku "$(P t:a)")" 'TRACK: t:a' "$R10L"
 unshim; n=$((n+1)); ls "$COMPAS_STATE_DIR"/.compas.* >/dev/null 2>&1 && fail 'inf state transition failure: temp file left behind'
 
 # (g) Gate 15 mutation sweep: every remaining agent_deny, track_deny and payload_deny site on the Agent/Task path is pinned by a
 # row that names TRACK: <label> (or (unresolved)) and the known labels, with exactly one stderr line.
 reset_dirs; gate_seed; shim mktemp "[[ \"\$*\" == *.compas.* ]] && exit 1; exec $(command -v mktemp) \"\$@\""
-infra 'inf mktemp failure in apply: main' "$(mainagent general-purpose haiku "$(P t:a)")" 'TRACK: t:a' "$R10L"
+infra 'inf mktemp failure in apply: main' "$(mainagent logic haiku "$(P t:a)")" 'TRACK: t:a' "$R10L"
 unshim
 reset_dirs; gate_seed; shim jq "[[ \" \$* \" == *' --arg tk '* ]] && exit 1; exec $REALJQ \"\$@\""
-infra 'inf dispatch decision failure: main' "$(mainagent general-purpose haiku "$(P t:a)")" 'TRACK: t:a' "$R10L"
+infra 'inf dispatch decision failure: main' "$(mainagent logic haiku "$(P t:a)")" 'TRACK: t:a' "$R10L"
 unshim
 reset_dirs; gate_seed
 UNR='TRACK: (unresolved)'
-infra 'trk child tool_input not an object' "$(childagent general-purpose haiku "$(P t:a)" "$(LT a)" | jq -c '.tool_input="x"')" "$UNR" "$R10L"
+infra 'trk child tool_input not an object' "$(childagent logic haiku "$(P t:a)" "$(LT a)" | jq -c '.tool_input="x"')" "$UNR" "$R10L"
 infra 'trk child Explore' "$(childagent Explore haiku "$(P t:a)" "$(LT a)")" "$UNR" "$R10L"
 infra 'trk child other subagent type' "$(childagent Bash haiku "$(P t:a)" "$(LT a)")" "$UNR" "$R10L"
-infra 'trk child bad model' "$(childagent general-purpose gpt-9 "$(P t:a)" "$(LT a)")" "$UNR" "$R10L"
-infra 'trk child labelled call on a verify entry' "$(childagent general-purpose haiku "$(P t:v)" "$(LT v)")" 'TRACK: t:v; child call is refused' "$R10L"
-infra 'trk child above its grade' "$(childagent general-purpose sonnet "$(P t:a)" "$(LT a)")" 'TRACK: t:a; subagent model is above' "$R10L"
-infra 'trk main tool_input not an object' "$(mainagent general-purpose haiku "$(P t:a)" | jq -c '.tool_input="x"')" "$UNR" "$R10L"
-infra 'trk main dispatch the entry rejects' "$(mainagent general-purpose haiku "$(P t:v)")" 'TRACK: t:v; dispatch refused' "$R10L"
-infra 'trk main quarantine at dispatch' "$(mainagent general-purpose opus "$(P t:k)")" 'TRACK: t:k; reached' "$R10L"
+infra 'trk child bad model' "$(childagent logic gpt-9 "$(P t:a)" "$(LT a)")" "$UNR" "$R10L"
+infra 'trk child labelled call on a verify entry' "$(childagent logic haiku "$(P t:v)" "$(LT v)")" 'TRACK: t:v; child call is refused' "$R10L"
+infra 'trk child above its grade' "$(childagent logic sonnet "$(P t:a)" "$(LT a)")" 'TRACK: t:a; subagent model is above' "$R10L"
+infra 'trk main tool_input not an object' "$(mainagent logic haiku "$(P t:a)" | jq -c '.tool_input="x"')" "$UNR" "$R10L"
+infra 'trk main dispatch the entry rejects' "$(mainagent logic haiku "$(P t:v)")" 'TRACK: t:v; dispatch refused' "$R10L"
+infra 'trk main quarantine at dispatch' "$(mainagent logic opus "$(P t:k)")" 'TRACK: t:k; reached' "$R10L"
 reset_dirs; gate_seed; mk t:a
-infra 'trk main label with a quarantine marker' "$(mainagent general-purpose haiku "$(P t:a)")" 'TRACK: t:a; the label is quarantined' "$R10L"
+infra 'trk main label with a quarantine marker' "$(mainagent logic haiku "$(P t:a)")" 'TRACK: t:a; the label is quarantined' "$R10L"
 reset_dirs; gate_seed; shim mktemp "[[ \"\$*\" == *quarantine/.tmp.* ]] && exit 1; exec $(command -v mktemp) \"\$@\""
-infra 'trk main quarantine marker not written' "$(mainagent general-purpose opus "$(P t:k)")" 'TRACK: t:k; quarantine marker not written' "$R10L"
+infra 'trk main quarantine marker not written' "$(mainagent logic opus "$(P t:k)")" 'TRACK: t:k; quarantine marker not written' "$R10L"
 unshim
 reset_dirs; gate_seed
-infra 'trk invalid session id: child' "$(childagent general-purpose haiku "$(P t:a)" "$(LT a)" | jq -c '.session_id="a b"')" "$UNR" 'known labels: none'
-infra 'trk invalid session id: main' "$(mainagent general-purpose haiku "$(P t:a)" | jq -c '.session_id="a b"')" "$UNR" 'known labels: none'
+infra 'trk invalid session id: child' "$(childagent logic haiku "$(P t:a)" "$(LT a)" | jq -c '.session_id="a b"')" "$UNR" 'known labels: none'
+infra 'trk invalid session id: main' "$(mainagent logic haiku "$(P t:a)" | jq -c '.session_id="a b"')" "$UNR" 'known labels: none'
 # payload_deny on an Agent call: payload-level refusals (NUL, session id) name TRACK: (unresolved) and the labels of the id the text carries.
-infra 'trk escaped NUL in the prompt' "$(mainagent general-purpose haiku "$(P t:a)" | jq -c '.tool_input.prompt += "\u0000"')" "$UNR" "$R10L"
-infra 'trk session id not a string' "$(mainagent general-purpose haiku "$(P t:a)" | jq -c '.session_id=5')" "$UNR" 'known labels: none'
-infra 'trk empty session id' "$(mainagent general-purpose haiku "$(P t:a)" | jq -c '.session_id=""')" "$UNR" 'known labels: none'
-pl=$(mainagent general-purpose haiku "$(P t:a)")
+infra 'trk escaped NUL in the prompt' "$(mainagent logic haiku "$(P t:a)" | jq -c '.tool_input.prompt += "\u0000"')" "$UNR" "$R10L"
+infra 'trk session id not a string' "$(mainagent logic haiku "$(P t:a)" | jq -c '.session_id=5')" "$UNR" 'known labels: none'
+infra 'trk empty session id' "$(mainagent logic haiku "$(P t:a)" | jq -c '.session_id=""')" "$UNR" 'known labels: none'
+pl=$(mainagent logic haiku "$(P t:a)")
 { printf '%s' "$pl"; printf '\0'; } | bash "$G" pretool >"$T/scratch/out" 2>"$T/scratch/err"; got=$?
 n=$((n+1)); [[ $got == 2 && $(grep -c . "$T/scratch/err") == 1 && $(cat "$T/scratch/err") == *"$UNR"*"$R10L"* ]] || fail "trk raw NUL: rc=$got: $(cat "$T/scratch/err")"
 # The session id read after validation: a jq that cannot read it (real fault) is a payload refusal that still names TRACK:.
 shim jq "[[ \$2 == '(.session_id) + \"x\"' ]] && exit 1; exec $REALJQ \"\$@\""
-infra 'trk session id unreadable' "$(mainagent general-purpose haiku "$(P t:a)")" "$UNR" "$R10L"
+infra 'trk session id unreadable' "$(mainagent logic haiku "$(P t:a)")" "$UNR" "$R10L"
 unshim
 
 echo "cases=$n fail=$f"

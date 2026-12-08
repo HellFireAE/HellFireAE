@@ -14,7 +14,7 @@
 # Residuals R1 and R2 (spec Requirement 6) are documented in the spec, not closed here.
 LABEL_RE='^[A-Za-z0-9._:-]{1,64}$'
 QUARANTINE_STRIKES=3
-TEACHER_TYPE="codex:codex-rescue"
+TEACHER_TYPE="action"
 USAGE='usage: compas.sh init [--session <sid>] | phase [--session <sid>] <label> | reset [--session <sid>] [--track <label>] | learning [--session <sid>] <label> | pretool | subagent-stop | session-start | transcript-label <path>|--payload | handback-verdict <path>'
 deny() { echo "compas: ${1:-denied}" >&2; exit 2; }
 note() { echo "compas: $1" >&2; }
@@ -449,8 +449,8 @@ child_dispatch() {
   jget model 'if (.tool_input.model | type) == "string" then .tool_input.model else "" end'
   case $ttype in
     Explore|Plan) track_deny '' 'subagents may not call Explore or Plan; recon is main-thread only' ;;
-    general-purpose|claude) ;;
-    *) track_deny '' 'subagent Agent calls are limited to general-purpose or claude Students at or below the session grade' ;;
+    logic) ;;
+    *) track_deny '' 'subagent Agent calls are limited to logic Students at or below the session grade' ;;
   esac
   case $model in haiku) want=0 ;; sonnet) want=1 ;; opus) want=2 ;; *) track_deny '' 'subagent model must be haiku, sonnet or opus' ;; esac
   # Ordered child path (spec Requirements 4 and 6, re-gate 11): transcript label, state presence and validity, unknown label,
@@ -474,7 +474,7 @@ child_dispatch() {
 # main_dispatch: an Agent call from the main thread. The label's entry decides (spec Requirement 3). Marker present and
 # strikes 3+ quarantine the label at this dispatch (marker written first, fail closed). An allowed dispatch closes an open FAIL.
 main_dispatch() {
-  local lab ttype model pr rf ro dec
+  local lab ttype model pr ro dec
   [[ $(jq -r '.tool_input | type' <<<"$payload") == object ]] || track_deny '' 'Agent call needs an object tool_input'
   jget ttype 'if (.tool_input.subagent_type | type) == "string" then .tool_input.subagent_type else "" end'
   jget model 'if (.tool_input.model | type) == "string" then .tool_input.model else "" end'
@@ -488,17 +488,14 @@ main_dispatch() {
   # write and the state save all decide under it.
   label_lock "$lab" || track_deny "$lab" 'label lock not taken; state unchanged'
   [[ ! -e $state_dir/quarantine/$lab.json ]] || track_deny "$lab" 'the label is quarantined (marker exists); a human reset is required'
-  rf=false; [[ $ttype == general-purpose && $model == haiku && $pr == *READ-ONLY* ]] && rf=true
   ro=false; [[ $pr == *READ-ONLY* && $pr != *--write* && $pr != *--background* ]] && ro=true
-  dec=$(jq -r --arg l "$lab" --arg t "$ttype" --arg m "$model" --arg tk "$TEACHER_TYPE" --argjson rf "$rf" --argjson ro "$ro" '
+  dec=$(jq -r --arg l "$lab" --arg t "$ttype" --arg m "$model" --arg tk "$TEACHER_TYPE" --argjson ro "$ro" '
     .tracks[$l] as $e
     | if $e.strikes >= 3 then "quarantine"
       elif $e.phase == "quarantine" then "deny"
       elif $e.phase == "done" and $t == "Explore" and $m == "haiku" then "restart"
-      elif $e.phase == "done" and $rf then "restart_recon"
-      elif ($e.phase == "explore" or $e.phase == "verify") and $rf then "allow_recon"
       elif ($e.phase == "explore" or $e.phase == "verify") and $t == "Explore" and $m == "haiku" then "allow"
-      elif $e.phase == "execute" and ($t == "general-purpose" or $t == "claude") and $m == (if $e.strikes == 0 then "haiku" elif $e.strikes == 1 then "sonnet" else "opus" end) then "allow"
+      elif $e.phase == "execute" and $t == "logic" and $m == (if $e.strikes == 0 then "haiku" elif $e.strikes == 1 then "sonnet" else "opus" end) then "allow"
       elif $e.phase == "plan" and $t == "Plan" and $m == "opus" then "allow"
       elif $e.phase == "grade" and $t == $tk and $ro then "allow"
       else "deny" end' "$state" 2>/dev/null) || track_deny "$lab" 'bad compas state'
@@ -512,12 +509,6 @@ main_dispatch() {
       exit 0 ;;
     restart)
       apply --arg l "$lab" '.[0] | .tracks[$l] |= (.phase = "explore" | .explored = false | .planned = false | .executed = false | .strikes = 0 | .recon_pending = false) | if (.tracks[$l].last_fail | type) == "object" then .tracks[$l].last_fail.open = false else . end'
-      exit 0 ;;
-    restart_recon)
-      apply --arg l "$lab" '.[0] | .tracks[$l] |= (.phase = "explore" | .explored = false | .planned = false | .executed = false | .strikes = 0 | .recon_pending = true) | if (.tracks[$l].last_fail | type) == "object" then .tracks[$l].last_fail.open = false else . end'
-      exit 0 ;;
-    allow_recon)
-      apply --arg l "$lab" '.[0] | .tracks[$l].recon_pending = true | if (.tracks[$l].last_fail | type) == "object" then .tracks[$l].last_fail.open = false else . end'
       exit 0 ;;
     *) track_deny "$lab" "dispatch refused: this subagent type and model are not allowed in this entry's phase and strikes state" ;;
   esac
@@ -590,11 +581,9 @@ do_stop() {
   # stop leaves the state file's bytes, inode and mtime alone. A Teacher stop in grade with no verdict prints the Teacher note.
   local STOP_F='.[0] as $s | $s.tracks[$l] as $e
     | (if $e.phase == "explore" and $at == "Explore" then $e + {explored: true, phase: "plan", recon_pending: false}
-       elif $e.phase == "explore" and $at == "general-purpose" and $e.recon_pending == true then $e + {explored: true, phase: "plan", recon_pending: false}
        elif $e.phase == "plan" and $at == "Plan" then $e + {planned: true, phase: "execute", recon_pending: false}
-       elif $e.phase == "execute" and ($at == "general-purpose" or $at == "claude") then $e + {executed: true, phase: "verify", recon_pending: false}
+       elif $e.phase == "execute" and $at == "logic" then $e + {executed: true, phase: "verify", recon_pending: false}
        elif $e.phase == "verify" and $at == "Explore" then $e + {phase: "grade", recon_pending: false}
-       elif $e.phase == "verify" and $at == "general-purpose" and $e.recon_pending == true then $e + {phase: "grade", recon_pending: false}
        elif $e.phase == "grade" and $at == $tk and $v == "VERDICT: PASS" then $e + {phase: "done", strikes: 0, last_fail: null}
        elif $e.phase == "grade" and $at == $tk and $v == "VERDICT: FAIL" then $e + {phase: "execute", executed: false, strikes: ($e.strikes + 1), last_fail: {class: "counted", open: true}}
        else $e end) as $n

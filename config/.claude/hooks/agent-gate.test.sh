@@ -7,89 +7,66 @@ if [[ ${1:-} == --legacy-only ]]; then LEGACY_ONLY=1; shift; fi
 G=${1:-$(dirname "$0")/agent-gate-compas.sh}
 T=$(mktemp -d "${TMPDIR:-/tmp}/agent-gate.XXXXXXXX") || exit 1
 trap 'rm -rf "$T"' EXIT
-mkdir -p "$T/installed/openai-codex/codex" "$T/absent" "$T/override" "$T/state"
+mkdir -p "$T/absent" "$T/state"
 # Session state for child Agent calls (Gap A reads strikes); isolated from the real state dir.
 export ROUTER_STATE_DIR=$T/state
 export COMPAS_STATE_DIR=$T/cstate ROUTER_TRANSCRIPT_ROOT=$T/projects
 # Legacy group: the compas gate must behave exactly as the live agent-gate.sh under COMPAS_LEGACY=1.
 export COMPAS_LEGACY=1
-unset CODEX_PLUGIN_DIR
 n=0; f=0
-chk() { # expect root type model [prompt] [hint]
-  local exp=$1 root=$2 type=$3 model=$4 prompt=${5:-} hint=${6:-} payload rc err
+chk() { # expect type model [prompt] [hint]
+  local exp=$1 type=$2 model=$3 prompt=${4:-} hint=${5:-} payload rc err
   payload=$(jq -nc --arg t "$type" --arg m "$model" --arg p "$prompt" \
     '{tool_input:{subagent_type:$t,model:$m,prompt:$p}}')
-  err=$(AGENT_GATE_PLUGIN_ROOT="$T/$root" bash "$G" <<<"$payload" 2>&1); rc=$?
+  err=$(bash "$G" <<<"$payload" 2>&1); rc=$?
   n=$((n+1))
   if { [[ $exp == allow && $rc -ne 0 ]] || [[ $exp == deny && $rc -ne 2 ]] || [[ -n $hint && $err != *"$hint"* ]]; }; then
-    f=$((f+1)); echo "FAIL want=$exp root=$root type=$type model=$model rc=$rc: $err"
+    f=$((f+1)); echo "FAIL want=$exp type=$type model=$model rc=$rc: $err"
   fi
 }
-chk allow installed Explore ""; chk allow absent Explore ""
-chk allow installed Plan ""; chk allow absent Plan ""
-chk deny installed Explore2 ""; chk deny absent Explore2 ""
-chk deny installed Planner ""; chk deny absent Planner ""
-chk deny installed explore ""; chk deny absent explore ""
-chk allow installed codex:codex-rescue ""; chk deny absent codex:codex-rescue "" "" sonnet
-chk deny installed codex: ""; chk deny installed codex:../x ""; chk deny installed codex:other ""
+chk allow Explore ""; chk allow Plan ""
+chk deny Explore2 ""; chk deny Planner ""; chk deny explore ""
+# Teacher: action is allowed always (no plugin presence check); codex names are denied.
+chk allow action ""; chk allow action "" "READ-ONLY review --wait"
+chk deny codex:codex-rescue ""; chk deny codex: ""; chk deny codex:../x ""; chk deny codex:other ""; chk deny Action ""
 # Deny message names the real allowed set (main-thread recon, Teacher, Student ladder).
-chk deny absent Planner "" "" "Agent(Plan, opus)"; chk allow installed Plan "" "" ; chk deny absent Explore2 "" "" "Agent(Explore, haiku)"
-chk deny absent Explore2 "" "" "Agent(general-purpose|claude)"
-# Main-thread recon fallback (Gap B): general-purpose haiku with READ-ONLY passes the gate; the router enforces phase.
-# Without READ-ONLY the gate still allows it (it is a Student-shaped general-purpose haiku call); the router denies it outside explore, verify and done.
-chk allow absent general-purpose haiku "READ-ONLY recon: list the hook files"; chk allow installed general-purpose haiku "READ-ONLY recon"
-chk allow absent general-purpose haiku "review the hooks"
-chk deny absent Explore2 "" "" "general-purpose, haiku) with READ-ONLY in the prompt as recon fallback"
-# Students: general-purpose or claude on the haiku/sonnet/opus ladder, any root state.
-for root in installed absent missing; do
-  for model in haiku sonnet opus; do
-    chk allow "$root" general-purpose "$model"; chk allow "$root" claude "$model"
-  done
+chk deny Planner "" "" "Agent(Plan, opus)"; chk deny Explore2 "" "" "Agent(Explore, haiku)"
+chk deny Explore2 "" "" "Agent(action)"; chk deny Explore2 "" "" "Agent(logic)"
+# Students: only logic on the haiku/sonnet/opus ladder. general-purpose and claude are not Students any more.
+for model in haiku sonnet opus; do
+  chk allow logic "$model"; chk deny general-purpose "$model"; chk deny claude "$model"
 done
 # Students: anything else is denied.
 for model in '' $'sonnet\n' 'unknown sonnet' 'opus4' 'Sonnet'; do
-  chk deny installed general-purpose "$model"; chk deny absent claude "$model"
+  chk deny logic "$model"; chk deny claude "$model"
 done
-chk deny installed general-purpose ""; chk deny absent general-purpose ""
-chk deny installed claude ""; chk deny absent claude ""
-chk deny installed "" ""; chk deny absent "" ""
-chk deny absent general-purpose "" '"subagent_type":"Explore"'
-chk deny absent unknown sonnet; chk deny installed codex2:foo sonnet
-chk deny absent $'Explore\n' ""; chk deny absent claude $'sonnet\n'
-# Missing type, malformed payload, and explicit plugin override.
+chk deny logic ""; chk deny claude ""; chk deny general-purpose ""
+chk deny "" ""
+chk deny logic "" '"subagent_type":"Explore"'
+chk deny unknown sonnet; chk deny codex2:foo sonnet
+chk deny $'Explore\n' ""; chk deny logic $'sonnet\n'
+# Missing type and malformed payload.
 for payload in '{"tool_input":{}}' '{' '{"tool_input":"x"}' '{"tool_input":[]}' '{"tool_input":null}' '{"tool_input":{"subagent_type":[]}}' '{"tool_input":{"subagent_type":null}}' ; do
-  err=$(AGENT_GATE_PLUGIN_ROOT="$T/absent" bash "$G" <<<"$payload" 2>&1); rc=$?
+  err=$(bash "$G" <<<"$payload" 2>&1); rc=$?
   n=$((n+1)); [[ $rc -eq 2 ]] || { f=$((f+1)); echo "FAIL malformed/missing type rc=$rc: $err"; }
 done
-for dir in "$T/override" "$T/missing"; do
-  rc=0; CODEX_PLUGIN_DIR="$dir" AGENT_GATE_PLUGIN_ROOT="$T/installed" bash "$G" <<<'{"tool_input":{"subagent_type":"codex:codex-rescue"}}' >/dev/null 2>&1 || rc=$?
-  want=2; [[ -d $dir ]] && want=0
-  n=$((n+1)); [[ $rc -eq $want ]] || { f=$((f+1)); echo "FAIL override=$dir rc=$rc want=$want"; }
-done
-# Gap A tightens this case (Phase 2): no session state means grade haiku, so child general-purpose/opus is denied. Was rc 0 before Gap A.
-for payload in '{"agent_id":"nested","tool_input":{"subagent_type":"general-purpose","model":"opus"}}'; do
-  rc=0; AGENT_GATE_PLUGIN_ROOT="$T/missing" bash "$G" <<<"$payload" >/dev/null 2>&1 || rc=$?
+# Gap A tightens this case (Phase 2): no session state means grade haiku, so child logic/opus is denied. Was rc 0 before Gap A.
+for payload in '{"agent_id":"nested","tool_input":{"subagent_type":"logic","model":"opus"}}'; do
+  rc=0; bash "$G" <<<"$payload" >/dev/null 2>&1 || rc=$?
   n=$((n+1)); [[ $rc -eq 2 ]] || { f=$((f+1)); echo "FAIL nested agent rc=$rc (want 2: no state = haiku grade)"; }
 done
 # Subagents (agent_id set) may not call Explore or Plan; other child calls keep the existing allowance.
 for t in Explore Plan; do
-  rc=0; err=$(AGENT_GATE_PLUGIN_ROOT="$T/installed" bash "$G" <<<"$(jq -nc --arg t "$t" '{agent_id:"child",tool_input:{subagent_type:$t,model:"haiku"}}')" 2>&1) || rc=$?
+  rc=0; err=$(bash "$G" <<<"$(jq -nc --arg t "$t" '{agent_id:"child",tool_input:{subagent_type:$t,model:"haiku"}}')" 2>&1) || rc=$?
   n=$((n+1)); [[ $rc -eq 2 && $err == *"may not call Explore or Plan"* ]] || { f=$((f+1)); echo "FAIL child $t rc=$rc: $err"; }
 done
-# Gap A: child general-purpose/sonnet is allowed only at grade sonnet, so seed this session's strikes at 1.
+# Gap A: child logic/sonnet is allowed only at grade sonnet, so seed this session's strikes at 1.
 printf '{"strikes":1,"session_id":"child-s1"}\n' > "$T/state/child-s1.json"
-rc=0; AGENT_GATE_PLUGIN_ROOT="$T/installed" bash "$G" <<<'{"agent_id":"child","session_id":"child-s1","tool_input":{"subagent_type":"general-purpose","model":"sonnet"}}' >/dev/null 2>&1 || rc=$?
-n=$((n+1)); [[ $rc -eq 0 ]] || { f=$((f+1)); echo "FAIL child general-purpose rc=$rc"; }
-rc=0; CODEX_PLUGIN_DIR= AGENT_GATE_PLUGIN_ROOT="$T/installed" bash "$G" <<<'{"tool_input":{"subagent_type":"codex:codex-rescue"}}' >/dev/null 2>&1 || rc=$?
-n=$((n+1)); [[ $rc -eq 0 ]] || { f=$((f+1)); echo "FAIL empty CODEX_PLUGIN_DIR rc=$rc"; }
-# Empty root must match the default root's behavior.
-payload='{"tool_input":{"subagent_type":"codex:codex-rescue"}}'
-rc_empty=0; AGENT_GATE_PLUGIN_ROOT= bash "$G" <<<"$payload" >/dev/null 2>&1 || rc_empty=$?
-rc_default=0; env -u AGENT_GATE_PLUGIN_ROOT bash "$G" <<<"$payload" >/dev/null 2>&1 || rc_default=$?
-n=$((n+1)); [[ $rc_empty -eq $rc_default ]] || { f=$((f+1)); echo "FAIL empty root rc=$rc_empty default=$rc_default"; }
+rc=0; bash "$G" <<<'{"agent_id":"child","session_id":"child-s1","tool_input":{"subagent_type":"logic","model":"sonnet"}}' >/dev/null 2>&1 || rc=$?
+n=$((n+1)); [[ $rc -eq 0 ]] || { f=$((f+1)); echo "FAIL child logic rc=$rc"; }
 err=$(PATH="$T/absent" /bin/bash "$G" <<<'{}' 2>&1); rc=$?
 n=$((n+1)); [[ $rc -eq 2 && $err == *"jq missing"* ]] || { f=$((f+1)); echo "FAIL missing jq rc=$rc: $err"; }
-# Gap A (child callers, Phase 2): general-purpose|claude at or below the session grade (strikes 0 haiku, 1 sonnet, 2+ opus).
+# Gap A (child callers, Phase 2): logic at or below the session grade (strikes 0 haiku, 1 sonnet, 2+ opus).
 # Same case table as router.test.sh child Agent calls. Child decisions write no state.
 for s in 0 1 2 3; do printf '{"strikes":%s,"session_id":"g%s"}\n' "$s" "$s" > "$T/state/g$s.json"; done
 printf '{"strikes":"1"}\n' > "$T/state/gstr.json"; printf '{' > "$T/state/gbad.json"
@@ -98,17 +75,17 @@ cchk() { # want(allow|deny) sid type model|<none> [prompt]
   payload=$(jq -nc --arg tn "${CTOOL:-}" --arg s "$sid" --arg t "$type" --arg m "$model" --arg p "$prompt" '
     {agent_id:"child", tool_input:({subagent_type:$t} + (if $m=="<none>" then {} else {model:$m} end) + (if $p=="" then {} else {prompt:$p} end))}
     + (if $s=="" then {} else {session_id:$s} end) + (if $tn=="" then {} else {tool_name:$tn} end)')
-  err=$(AGENT_GATE_PLUGIN_ROOT="$T/installed" bash "$G" <<<"$payload" 2>&1); rc=$?
+  err=$(bash "$G" <<<"$payload" 2>&1); rc=$?
   n=$((n+1))
   if { [[ $exp == allow && $rc -ne 0 ]] || [[ $exp == deny && $rc -ne 2 ]]; }; then
     f=$((f+1)); echo "FAIL child want=$exp sid=$sid type=$type model=$model rc=$rc: $err"
   fi
 }
 for s in 0 1 2 3; do
-  for type in Explore Plan codex:codex-rescue general-purpose claude wrong; do
+  for type in Explore Plan action logic claude general-purpose wrong; do
     for model in haiku sonnet opus unknown; do
       exp=deny
-      if [[ $type == general-purpose || $type == claude ]]; then
+      if [[ $type == logic ]]; then
         case $model in haiku) r=0 ;; sonnet) r=1 ;; opus) r=2 ;; *) r=9 ;; esac
         g=$((s > 2 ? 2 : s))
         ((r <= g)) && exp=allow
@@ -117,20 +94,20 @@ for s in 0 1 2 3; do
     done
   done
 done
-cchk deny g0 general-purpose '<none>'; cchk deny g3 general-purpose ''; cchk deny g3 claude '<none>'
-cchk allow '' general-purpose haiku; cchk deny '' general-purpose sonnet
-cchk deny '../x' general-purpose sonnet; cchk allow '../x' general-purpose haiku
-cchk deny gbad general-purpose haiku; cchk deny gstr general-purpose haiku
-cchk allow g0 general-purpose haiku 'READ-ONLY recon'; cchk deny g0 general-purpose sonnet 'READ-ONLY recon'
-cchk deny g3 codex:codex-rescue haiku 'READ-ONLY review --wait'
-cchk allow newchild general-purpose haiku; n=$((n+1)); [[ ! -e $T/state/newchild.json ]] || { f=$((f+1)); echo "FAIL child call created state"; }
-err=$(AGENT_GATE_PLUGIN_ROOT="$T/installed" bash "$G" <<<'{"agent_id":"child","session_id":"g0","tool_input":{"subagent_type":"general-purpose","model":"sonnet"}}' 2>&1 >/dev/null); rc=$?
+cchk deny g0 logic '<none>'; cchk deny g3 logic ''; cchk deny g3 claude '<none>'; cchk deny g3 general-purpose haiku
+cchk allow '' logic haiku; cchk deny '' logic sonnet
+cchk deny '../x' logic sonnet; cchk allow '../x' logic haiku
+cchk deny gbad logic haiku; cchk deny gstr logic haiku
+cchk allow g0 logic haiku 'review the hooks'; cchk deny g0 logic sonnet 'review the hooks'
+cchk deny g3 action haiku 'READ-ONLY review --wait'
+cchk allow newchild logic haiku; n=$((n+1)); [[ ! -e $T/state/newchild.json ]] || { f=$((f+1)); echo "FAIL child call created state"; }
+err=$(bash "$G" <<<'{"agent_id":"child","session_id":"g0","tool_input":{"subagent_type":"logic","model":"sonnet"}}' 2>&1 >/dev/null); rc=$?
 n=$((n+1)); [[ $rc -eq 2 && $err == *"at or below the session grade"* ]] || { f=$((f+1)); echo "FAIL child deny message rc=$rc: $err"; }
 # Overflow-safe grade: huge or scientific-notation integer strikes clamp to opus (2); fractional/negative stay denied.
 printf '{"strikes":1e100}\n' > "$T/state/gbig1.json"; printf '{"strikes":99999999999999999999999999}\n' > "$T/state/gbig2.json"
 printf '{"strikes":2}\n' > "$T/state/gsm2.json"; printf '{"strikes":1.5}\n' > "$T/state/gfrac.json"; printf '{"strikes":-1}\n' > "$T/state/gneg.json"
-for sid in gbig1 gbig2 gsm2; do cchk allow $sid general-purpose opus; cchk allow $sid claude sonnet; cchk allow $sid general-purpose haiku; cchk deny $sid Plan haiku; done
-cchk deny gfrac general-purpose haiku; cchk deny gneg general-purpose haiku
+for sid in gbig1 gbig2 gsm2; do cchk allow $sid logic opus; cchk deny $sid claude sonnet; cchk deny $sid general-purpose opus; cchk allow $sid logic haiku; cchk deny $sid Plan haiku; done
+cchk deny gfrac logic haiku; cchk deny gneg logic haiku
 # Legacy parity with the live gate (re-gate 8): agent-gate.sh reads each child field by command substitution, which strips
 # trailing newlines but keeps CR and tab. Legacy mode must reach the live decision on the same raw child payload, so s1 at
 # strikes 2 allows opus for "s1\n" (live allows) and denies it for "s1\r" and "s1\t" (live denies). lpar runs both gates
@@ -141,24 +118,24 @@ lpar() { # WANT SID TYPE MODEL: both gates give WANT (allow|deny) for the raw ch
   local exp=$1 payload rl=0 rv=0 want=2
   [[ $exp == allow ]] && want=0
   payload=$(jq -nc --arg s "$2" --arg t "$3" --arg m "$4" '{agent_id:"child", session_id:$s, tool_input:{subagent_type:$t, model:$m}}')
-  AGENT_GATE_PLUGIN_ROOT="$T/installed" bash "$G" <<<"$payload" >/dev/null 2>&1 || rl=$?
-  AGENT_GATE_PLUGIN_ROOT="$T/installed" bash "$LIVE" <<<"$payload" >/dev/null 2>&1 || rv=$?
+  bash "$G" <<<"$payload" >/dev/null 2>&1 || rl=$?
+  bash "$LIVE" <<<"$payload" >/dev/null 2>&1 || rv=$?
   n=$((n+1))
   if [[ $rl -ne $want || $rv -ne $want ]]; then f=$((f+1)); echo "FAIL parity want=$exp sid=[$2] type=[$3] model=[$4]: gate rc=$rl live rc=$rv"; fi
 }
-lpar allow $'s1\n' general-purpose opus; lpar deny $'s1\r' general-purpose opus; lpar deny $'s1\t' general-purpose opus
-lpar allow $'s1\n' general-purpose sonnet; lpar allow s1 general-purpose opus
-lpar allow s1 $'general-purpose\n' haiku; lpar deny s1 $'general-purpose\t' haiku
-lpar allow s1 general-purpose $'opus\n'; lpar deny s1 general-purpose $'opus\t'
+lpar allow $'s1\n' logic opus; lpar deny $'s1\r' logic opus; lpar deny $'s1\t' logic opus
+lpar allow $'s1\n' logic sonnet; lpar allow s1 logic opus
+lpar allow s1 $'logic\n' haiku; lpar deny s1 $'logic\t' haiku
+lpar allow s1 logic $'opus\n'; lpar deny s1 logic $'opus\t'
 # ../x is an invalid id: no state is read, so it is grade 0 (haiku only) in both gates.
-lpar allow '../x' general-purpose haiku; lpar deny '../x' general-purpose opus
+lpar allow '../x' logic haiku; lpar deny '../x' logic opus
 # Same child matrix for the Task tool name.
 for CTOOL in Task Agent; do
   for s in 0 1 2 3; do
-    for type in Explore Plan codex:codex-rescue general-purpose claude wrong; do
+    for type in Explore Plan action logic claude general-purpose wrong; do
       for model in haiku sonnet opus unknown; do
         exp=deny
-        if [[ $type == general-purpose || $type == claude ]]; then
+        if [[ $type == logic ]]; then
           case $model in haiku) r=0 ;; sonnet) r=1 ;; opus) r=2 ;; *) r=9 ;; esac
           g=$((s > 2 ? 2 : s)); ((r <= g)) && exp=allow
         fi
@@ -166,8 +143,8 @@ for CTOOL in Task Agent; do
       done
     done
   done
-  cchk deny g3 general-purpose '<none>'; cchk allow '' general-purpose haiku; cchk deny '' general-purpose sonnet; cchk deny gbad general-purpose haiku
-  cchk allow gbig1 general-purpose opus
+  cchk deny g3 logic '<none>'; cchk allow '' logic haiku; cchk deny '' logic sonnet; cchk deny gbad logic haiku
+  cchk allow gbig1 logic opus
 done
 CTOOL=
 if [[ $LEGACY_ONLY == 0 ]]; then
@@ -203,62 +180,62 @@ kchk() {
   payload=$(jq -nc --arg s "$sid" --arg tp "$tp" --arg t "$type" --arg m "$model" --arg p "$prompt" '
     {agent_id:"child", session_id:$s, tool_input:({subagent_type:$t, model:$m} + (if $p == "" then {} else {prompt:$p} end))}
     + (if $tp == "<none>" then {} elif $tp == "<num>" then {transcript_path:42} else {transcript_path:$tp} end)')
-  err=$(AGENT_GATE_PLUGIN_ROOT="$T/installed" bash "$G" <<<"$payload" 2>&1); rc=$?
+  err=$(bash "$G" <<<"$payload" 2>&1); rc=$?
   n=$((n+1))
   if { [[ $exp == allow && $rc -ne 0 ]] || [[ $exp == deny && $rc -ne 2 ]] || [[ -n $hint && $err != *"$hint"* ]]; }; then
     f=$((f+1)); echo "FAIL compas child want=$exp sid=$sid tp=$tp type=$type model=$model rc=$rc: $err"
   fi
 }
 # Grade follows the entry's strikes: t:a = 0 (haiku only), t:b = 2 (opus); an unlabelled child is not checked against phase.
-kchk allow cs1 "$A" general-purpose haiku; kchk deny cs1 "$A" general-purpose sonnet; kchk deny cs1 "$A" general-purpose opus
-kchk allow cs1 "$A" claude haiku; kchk deny cs1 "$A" claude sonnet
-for m in haiku sonnet opus; do kchk allow cs1 "$B" general-purpose $m; kchk allow cs1 "$B" claude $m; done
-kchk allow cs1 "$C" general-purpose haiku; kchk deny cs1 "$C" general-purpose sonnet
-kchk allow cs1 "$T/projects/crlf.jsonl" general-purpose haiku
-kchk allow cs2 "$B" general-purpose opus; kchk deny cs3 "$A" general-purpose sonnet
-kchk allow cs1 "$B" general-purpose opus; kchk deny cs1 "$A" general-purpose opus
-# Types and models: Explore, Plan, codex and unknown types are denied; models outside haiku/sonnet/opus are denied.
-for t in Explore Plan codex:codex-rescue wrong; do kchk deny cs1 "$A" "$t" haiku; done
-for m in unknown '' Sonnet; do kchk deny cs1 "$B" general-purpose "$m"; done
+kchk allow cs1 "$A" logic haiku; kchk deny cs1 "$A" logic sonnet; kchk deny cs1 "$A" logic opus
+kchk deny cs1 "$A" claude haiku; kchk deny cs1 "$A" general-purpose haiku
+for m in haiku sonnet opus; do kchk allow cs1 "$B" logic $m; kchk deny cs1 "$B" claude $m; kchk deny cs1 "$B" general-purpose $m; done
+kchk allow cs1 "$C" logic haiku; kchk deny cs1 "$C" logic sonnet
+kchk allow cs1 "$T/projects/crlf.jsonl" logic haiku
+kchk allow cs2 "$B" logic opus; kchk deny cs3 "$A" logic sonnet
+kchk allow cs1 "$B" logic opus; kchk deny cs1 "$A" logic opus
+# Types and models: Explore, Plan, action, general-purpose, claude and unknown types are denied; models outside haiku/sonnet/opus are denied.
+for t in Explore Plan action general-purpose claude wrong; do kchk deny cs1 "$A" "$t" haiku; done
+for m in unknown '' Sonnet; do kchk deny cs1 "$B" logic "$m"; done
 # Unresolved, unknown and rejected transcript labels, and absent or rejected transcript_path, all deny with the TRACK: message.
-kchk deny cs1 '<none>' general-purpose haiku '' 'TRACK:'
-kchk deny cs1 '<num>' general-purpose haiku '' 'TRACK:'
-kchk deny cs1 projects/a.jsonl general-purpose haiku '' 'TRACK:'
-kchk deny cs1 "$T/projects/../projects/a.jsonl" general-purpose haiku '' 'TRACK:'
-kchk deny cs1 "$T/outside/a.jsonl" general-purpose haiku '' 'TRACK:'
-kchk deny cs1 "$T/projects" general-purpose haiku '' 'TRACK:'
-kchk deny cs1 "$T/projects/link.jsonl" general-purpose haiku '' 'TRACK:'
-kchk deny cs1 "$A"$'\n' general-purpose haiku '' 'TRACK:'
-kchk deny cs1 "$T/projects/missing.jsonl" general-purpose haiku '' 'TRACK:'
-kchk deny cs1 "$T/projects/none.jsonl" general-purpose haiku '' 'TRACK:'
-kchk deny cs1 "$T/projects/late.jsonl" general-purpose haiku '' 'TRACK:'
-kchk deny cs1 "$T/projects/nouser.jsonl" general-purpose haiku '' 'TRACK:'
-kchk deny cs1 "$T/projects/bad.jsonl" general-purpose haiku '' 'TRACK:'
-kchk deny cs1 "$T/projects/zz.jsonl" general-purpose haiku '' 't:b'
+kchk deny cs1 '<none>' logic haiku '' 'TRACK:'
+kchk deny cs1 '<num>' logic haiku '' 'TRACK:'
+kchk deny cs1 projects/a.jsonl logic haiku '' 'TRACK:'
+kchk deny cs1 "$T/projects/../projects/a.jsonl" logic haiku '' 'TRACK:'
+kchk deny cs1 "$T/outside/a.jsonl" logic haiku '' 'TRACK:'
+kchk deny cs1 "$T/projects" logic haiku '' 'TRACK:'
+kchk deny cs1 "$T/projects/link.jsonl" logic haiku '' 'TRACK:'
+kchk deny cs1 "$A"$'\n' logic haiku '' 'TRACK:'
+kchk deny cs1 "$T/projects/missing.jsonl" logic haiku '' 'TRACK:'
+kchk deny cs1 "$T/projects/none.jsonl" logic haiku '' 'TRACK:'
+kchk deny cs1 "$T/projects/late.jsonl" logic haiku '' 'TRACK:'
+kchk deny cs1 "$T/projects/nouser.jsonl" logic haiku '' 'TRACK:'
+kchk deny cs1 "$T/projects/bad.jsonl" logic haiku '' 'TRACK:'
+kchk deny cs1 "$T/projects/zz.jsonl" logic haiku '' 't:b'
 # No compas entry for the session (cs4 has a legacy file only) or a corrupt compas state: denied (fail closed).
-kchk deny cs4 "$A" general-purpose haiku '' 'TRACK:'
-kchk deny cs5 "$A" general-purpose haiku
+kchk deny cs4 "$A" logic haiku '' 'TRACK:'
+kchk deny cs5 "$A" logic haiku
 # Residual R1 mitigations: a TRACK: label differing from the transcript label, an entry not in execute, and a labelled
 # call above its own entry's grade are denied; a matching labelled call in execute is allowed.
-kchk deny cs1 "$A" general-purpose haiku $'TRACK: t:b\ndo work'
-kchk allow cs1 "$A" general-purpose haiku $'TRACK: t:a\ndo work'
-kchk deny cs1 "$A" general-purpose sonnet $'TRACK: t:a\ndo work'
-kchk deny cs1 "$C" general-purpose haiku $'TRACK: t:c\ndo work'
-kchk deny cs1 "$V" general-purpose haiku $'TRACK: t:v\ndo work'
-kchk allow cs1 "$B" general-purpose sonnet $'TRACK: t:b\ndo work'
+kchk deny cs1 "$A" logic haiku $'TRACK: t:b\ndo work'
+kchk allow cs1 "$A" logic haiku $'TRACK: t:a\ndo work'
+kchk deny cs1 "$A" logic sonnet $'TRACK: t:a\ndo work'
+kchk deny cs1 "$C" logic haiku $'TRACK: t:c\ndo work'
+kchk deny cs1 "$V" logic haiku $'TRACK: t:v\ndo work'
+kchk allow cs1 "$B" logic sonnet $'TRACK: t:b\ndo work'
 # Child Explore or Plan is denied (ADR 0018), as in the legacy group.
 kchk deny cs1 "$A" Explore haiku; kchk deny cs1 "$A" Plan haiku
 # Main-thread decisions are unchanged in compas mode (no state read): the same probes as the legacy group.
-chk allow installed Explore ""; chk allow installed Plan ""; chk deny absent Explore2 ""; chk deny installed general-purpose ""
-chk allow installed general-purpose opus ""; chk allow absent general-purpose haiku "READ-ONLY recon"
-chk deny absent Explore2 "" "" "Agent(Explore, haiku)"
+chk allow Explore ""; chk allow Plan ""; chk deny Explore2 ""; chk deny logic ""
+chk allow logic opus ""; chk deny general-purpose haiku
+chk deny Explore2 "" "" "Agent(Explore, haiku)"
 # Mode selection (spec Definitions, Operating mode): ms has compas strikes 2 (opus allowed) and legacy strikes 0 (haiku only).
 # Only COMPAS_LEGACY exactly 1 selects legacy; unset, empty and every other value select compas.
 ms() { # WANT VALUE|unset: an opus child call on ms with transcript a.jsonl.
   local exp=$1 val=$2 rc=0 payload
-  payload=$(jq -nc --arg tp "$A" '{agent_id:"child", session_id:"ms", transcript_path:$tp, tool_input:{subagent_type:"general-purpose", model:"opus"}}')
-  if [[ $val == unset ]]; then env -u COMPAS_LEGACY AGENT_GATE_PLUGIN_ROOT="$T/installed" bash "$G" <<<"$payload" >/dev/null 2>&1 || rc=$?
-  else env COMPAS_LEGACY="$val" AGENT_GATE_PLUGIN_ROOT="$T/installed" bash "$G" <<<"$payload" >/dev/null 2>&1 || rc=$?; fi
+  payload=$(jq -nc --arg tp "$A" '{agent_id:"child", session_id:"ms", transcript_path:$tp, tool_input:{subagent_type:"logic", model:"opus"}}')
+  if [[ $val == unset ]]; then env -u COMPAS_LEGACY bash "$G" <<<"$payload" >/dev/null 2>&1 || rc=$?
+  else env COMPAS_LEGACY="$val" bash "$G" <<<"$payload" >/dev/null 2>&1 || rc=$?; fi
   n=$((n+1))
   if { [[ $exp == allow && $rc -ne 0 ]] || [[ $exp == deny && $rc -ne 2 ]]; }; then f=$((f+1)); echo "FAIL mode COMPAS_LEGACY=[$val] want=$exp rc=$rc"; fi
 }
@@ -271,8 +248,8 @@ must cmp -s "$T/scratch-cs1.before" "$COMPAS_STATE_DIR/cs1.json"
 # message), and compas.sh transcript-label --payload must print no label for the same payload (gate and reader agree).
 nulcall() { # SID TRANSCRIPT: child haiku call (cs1, t:a at strikes 0 would allow) whose transcript_path ends in a NUL escape.
   local payload
-  payload=$(jq -nc --arg s "$1" --arg tp "$2" '{agent_id:"child", session_id:$s, transcript_path:($tp + "\u0000"), tool_input:{subagent_type:"general-purpose", model:"haiku"}}')
-  AGENT_GATE_PLUGIN_ROOT="$T/installed" bash "$G" <<<"$payload" >/dev/null 2>"$T/nerr"
+  payload=$(jq -nc --arg s "$1" --arg tp "$2" '{agent_id:"child", session_id:$s, transcript_path:($tp + "\u0000"), tool_input:{subagent_type:"logic", model:"haiku"}}')
+  bash "$G" <<<"$payload" >/dev/null 2>"$T/nerr"
 }
 nulcall cs1 "$A"; got=$?
 n=$((n+1)); [[ $got == 2 ]] || { f=$((f+1)); echo "FAIL F4: NUL after a valid transcript path not refused (rc=$got)"; }
@@ -292,7 +269,7 @@ cst s1 '{"t:a":{"phase":"execute","strikes":0}}'
 CG=$(dirname -- "$G")/compas.sh
 pr() { # NAME FILE WANT(allow|deny)
   local gr cr
-  AGENT_GATE_PLUGIN_ROOT="$T/installed" bash "$G" <"$2" >/dev/null 2>"$T/pg.err"; gr=$?
+  bash "$G" <"$2" >/dev/null 2>"$T/pg.err"; gr=$?
   bash "$CG" pretool <"$2" >/dev/null 2>"$T/pc.err"; cr=$?
   n=$((n+1))
   if [[ $3 == allow ]]; then
@@ -302,7 +279,7 @@ pr() { # NAME FILE WANT(allow|deny)
     n=$((n+1)); [[ $(wc -l <"$T/pg.err") == 1 && $(wc -l <"$T/pc.err") == 1 ]] || { f=$((f+1)); echo "FAIL parity $1: stderr is not exactly one line"; }
   fi
 }
-cb='{"agent_id":"child","session_id":"cs1","transcript_path":"'"$A"'","cwd":"'"$T"'","tool_name":"Agent","tool_input":{"subagent_type":"general-purpose","model":"haiku","prompt":"do work"}}'
+cb='{"agent_id":"child","session_id":"cs1","transcript_path":"'"$A"'","cwd":"'"$T"'","tool_name":"Agent","tool_input":{"subagent_type":"logic","model":"haiku","prompt":"do work"}}'
 pv() { # NAME JQ_MUTATION WANT [BASE_JSON]: the base payload, mutated by a jq filter, as stdin.
   jq -c "$2" <<<"${4:-$cb}" >"$T/pin"; pr "$1" "$T/pin" "$3"
 }
@@ -311,7 +288,7 @@ pv 'child trailing newline in session_id denied (exact id required)' '.session_i
 pv 'child session_id s\u00001' '.session_id = "s\u00001"' deny
 pv 'child session_id trailing NUL' '.session_id = "cs1\u0000"' deny
 pv 'child agent_id NUL' '.agent_id = "child\u0000"' deny
-pv 'child subagent_type NUL' '.tool_input.subagent_type = "general-purpose\u0000"' deny
+pv 'child subagent_type NUL' '.tool_input.subagent_type = "logic\u0000"' deny
 pv 'child model NUL' '.tool_input.model = "haiku\u0000"' deny
 pv 'child prompt NUL in body' '.tool_input.prompt = "do work\u0000"' deny
 pv 'child prompt NUL in marker line' '.tool_input.prompt = "TRACK: t:a\u0000\nbody"' deny
@@ -329,12 +306,12 @@ pv 'main prompt NUL' '.tool_input.prompt += "\u0000"' deny "$mb"
 pv 'main cwd NUL' '.cwd += "\u0000"' deny "$mb"
 # Raw NUL bytes (not escapes): the gate's stdin read must not drop them silently.
 printf '%s\0' "$cb" >"$T/pin"; pr 'child raw NUL after the object' "$T/pin" deny
-printf '%s\0%s' '{"agent_id":"child","session_id":"cs1' '","transcript_path":"'"$A"'","tool_input":{"subagent_type":"general-purpose","model":"haiku"}}' >"$T/pin"; pr 'child raw NUL inside session_id' "$T/pin" deny
+printf '%s\0%s' '{"agent_id":"child","session_id":"cs1' '","transcript_path":"'"$A"'","tool_input":{"subagent_type":"logic","model":"haiku"}}' >"$T/pin"; pr 'child raw NUL inside session_id' "$T/pin" deny
 printf '%s\0' "$mb" >"$T/pin"; pr 'main raw NUL after the object' "$T/pin" deny
 # P2 (re-gate 7): trailing newline, CR, tab and space. Spec answer per field, asserted (not only agreement): session_id,
 # subagent_type, model, tool_name and transcript_path must match exactly or be denied; a marker line is exact (one trailing
 # CR allowed, nothing else); agent_id and cwd carry no allow/deny rule, so both must agree and allow.
-mbase='{"session_id":"cs1","cwd":"'"$T"'","tool_name":"Agent","tool_input":{"subagent_type":"general-purpose","model":"haiku","prompt":"TRACK: t:a\nbody"}}'
+mbase='{"session_id":"cs1","cwd":"'"$T"'","tool_name":"Agent","tool_input":{"subagent_type":"logic","model":"haiku","prompt":"TRACK: t:a\nbody"}}'
 jq -c . <<<"$mbase" >"$T/pin"; pr 'main base payload (execute, marker t:a) allowed by both' "$T/pin" allow
 for suf in '\n' '\r' '\t' ' '; do
   pv "child session_id ends $suf" ".session_id += \"$suf\"" deny
@@ -362,15 +339,15 @@ pv 'child transcript path with a trailing tab denied' ".transcript_path = \"$A\t
 # Re-gate 9 (learning FAIL): every unresolved child transcript denial names the known labels, including a missing or rejected
 # transcript_path (spec Requirement 4). cs1 knows t:a t:b t:c t:v; a session with no valid compas state knows none.
 KL='known labels: t:a t:b t:c t:v'
-kchk deny cs1 '<none>' general-purpose haiku '' "$KL"
-kchk deny cs1 '<num>' general-purpose haiku '' "$KL"
-kchk deny cs1 projects/a.jsonl general-purpose haiku '' "$KL"
-kchk deny cs1 "$T/outside/a.jsonl" general-purpose haiku '' "$KL"
-kchk deny cs1 "$T/projects/missing.jsonl" general-purpose haiku '' "$KL"
-kchk deny cs1 "$T/projects/none.jsonl" general-purpose haiku '' "$KL"
-kchk deny cs1 "$A"$'\n' general-purpose haiku '' "$KL"
-kchk deny cs4 "$A" general-purpose haiku '' 'known labels: none'
-kchk deny cs5 "$A" general-purpose haiku '' 'known labels: none'
+kchk deny cs1 '<none>' logic haiku '' "$KL"
+kchk deny cs1 '<num>' logic haiku '' "$KL"
+kchk deny cs1 projects/a.jsonl logic haiku '' "$KL"
+kchk deny cs1 "$T/outside/a.jsonl" logic haiku '' "$KL"
+kchk deny cs1 "$T/projects/missing.jsonl" logic haiku '' "$KL"
+kchk deny cs1 "$T/projects/none.jsonl" logic haiku '' "$KL"
+kchk deny cs1 "$A"$'\n' logic haiku '' "$KL"
+kchk deny cs4 "$A" logic haiku '' 'known labels: none'
+kchk deny cs5 "$A" logic haiku '' 'known labels: none'
 # Re-gate 10 (learning FAIL, fresh Grade 1 attempt; spec Requirements 3 and 4): every unresolved, unknown or mismatched
 # denial names TRACK: <label> and the known labels, on each combination of session (cs1 present, cs4 absent, cs5 corrupt)
 # x transcript x prompt label. kneed WANT SID TRANSCRIPT|<none> TYPE MODEL PROMPT NEEDLE...: a child call; every NEEDLE is
@@ -381,7 +358,7 @@ kneed() {
   payload=$(jq -nc --arg s "$sid" --arg tp "$tp" --arg t "$type" --arg m "$model" --arg p "$prompt" '
     {agent_id:"child", session_id:$s, tool_input:({subagent_type:$t, model:$m} + (if $p == "" then {} else {prompt:$p} end))}
     + (if $tp == "<none>" then {} else {transcript_path:$tp} end)')
-  err=$(AGENT_GATE_PLUGIN_ROOT="$T/installed" bash "$G" <<<"$payload" 2>&1); rc=$?
+  err=$(bash "$G" <<<"$payload" 2>&1); rc=$?
   n=$((n+1))
   if { [[ $exp == allow && $rc -ne 0 ]] || [[ $exp == deny && $rc -ne 2 ]]; }; then
     f=$((f+1)); echo "FAIL r10 want=$exp sid=$sid tp=$tp prompt=[$prompt] rc=$rc: $err"
@@ -395,19 +372,19 @@ R10Z=$T/projects/zz.jsonl; R10M=$T/projects/missing10.jsonl
 for sid in cs1 cs4 cs5; do
   L=$(r10lab "$sid")
   for pr in '' $'TRACK: t:b\ndo work' $'TRACK: t:a\ndo work'; do
-    kneed deny "$sid" '<none>' general-purpose haiku "$pr" 'TRACK: (unresolved)' "$L"
-    kneed deny "$sid" projects/a.jsonl general-purpose haiku "$pr" 'TRACK: (unresolved)' "$L"
-    kneed deny "$sid" "$R10M" general-purpose haiku "$pr" 'TRACK: (unresolved)' "$L"
+    kneed deny "$sid" '<none>' logic haiku "$pr" 'TRACK: (unresolved)' "$L"
+    kneed deny "$sid" projects/a.jsonl logic haiku "$pr" 'TRACK: (unresolved)' "$L"
+    kneed deny "$sid" "$R10M" logic haiku "$pr" 'TRACK: (unresolved)' "$L"
   done
   for pr in '' $'TRACK: t:a\ndo work' $'TRACK: t:b\ndo work' $'TRACK: t:zz\ndo work'; do
-    kneed deny "$sid" "$R10Z" general-purpose haiku "$pr" 'TRACK: t:zz' "$L"
+    kneed deny "$sid" "$R10Z" logic haiku "$pr" 'TRACK: t:zz' "$L"
   done
   # Known transcript label t:a with a different prompt label (cs1 names its entry; cs4 and cs5 have none).
-  kneed deny "$sid" "$A" general-purpose haiku $'TRACK: t:b\ndo work' 'TRACK: t:a' "$L"
-  kneed deny "$sid" "$A" general-purpose haiku $'TRACK: t:zz\ndo work' 'TRACK: t:a' "$L"
-  [[ $sid != cs1 ]] && kneed deny "$sid" "$A" general-purpose haiku '' 'TRACK: t:a' "$L"
+  kneed deny "$sid" "$A" logic haiku $'TRACK: t:b\ndo work' 'TRACK: t:a' "$L"
+  kneed deny "$sid" "$A" logic haiku $'TRACK: t:zz\ndo work' 'TRACK: t:a' "$L"
+  [[ $sid != cs1 ]] && kneed deny "$sid" "$A" logic haiku '' 'TRACK: t:a' "$L"
 done
-kneed allow cs1 "$A" general-purpose haiku $'TRACK: t:a\ndo work'
+kneed allow cs1 "$A" logic haiku $'TRACK: t:a\ndo work'
 # Malformed marker (top level, before any state read): TRACK: and the labels, for each session; main thread too.
 for sid in cs1 cs4 cs5; do
   # Re-gate 11 (disclosed change of this assertion): the child marker is judged after the transcript label (t:a here) and the
@@ -417,9 +394,9 @@ for sid in cs1 cs4 cs5; do
     cs4) mx='no compas state for session cs4' ;;
     cs5) mx='bad compas state for session cs5' ;;
   esac
-  kneed deny "$sid" "$A" general-purpose haiku $'TRACK: t:a \ndo work' 'TRACK: t:a' "$mx" "$(r10lab "$sid")"
+  kneed deny "$sid" "$A" logic haiku $'TRACK: t:a \ndo work' 'TRACK: t:a' "$mx" "$(r10lab "$sid")"
   p=$(jq -nc --arg s "$sid" '{session_id:$s, tool_name:"Agent", tool_input:{subagent_type:"Explore", model:"haiku", prompt:"TRACK: t:a \nbody"}}')
-  err=$(AGENT_GATE_PLUGIN_ROOT="$T/installed" bash "$G" <<<"$p" 2>&1); rc=$?
+  err=$(bash "$G" <<<"$p" 2>&1); rc=$?
   n=$((n+1)); [[ $rc == 2 ]] || { f=$((f+1)); echo "FAIL r10 main malformed marker sid=$sid rc=$rc"; }
   for nd in 'TRACK:' "$(r10lab "$sid")"; do n=$((n+1)); [[ $err == *"$nd"* ]] || { f=$((f+1)); echo "FAIL r10 main malformed marker sid=$sid lacks [$nd]: $err"; }; done
 done
@@ -428,7 +405,7 @@ done
 # compas.sh uses (state_ok), before any label or entry check. Every variant is a parity pair: the gate and `compas.sh pretool`
 # give the same rc, one stderr line on deny (pr). The session is pv; its state file is written raw, so invalid JSON is possible.
 PVA=$A
-pvp() { jq -nc --arg tp "$PVA" --arg c "$T" '{agent_id:"child", session_id:"pv", transcript_path:$tp, cwd:$c, tool_name:"Agent", tool_input:{subagent_type:"general-purpose", model:"haiku", prompt:"TRACK: t:a\nbody"}}' >"$T/pin"; }
+pvp() { jq -nc --arg tp "$PVA" --arg c "$T" '{agent_id:"child", session_id:"pv", transcript_path:$tp, cwd:$c, tool_name:"Agent", tool_input:{subagent_type:"logic", model:"haiku", prompt:"TRACK: t:a\nbody"}}' >"$T/pin"; }
 # pvcase NAME STATE_TEXT WANT [FILTER]: the raw state text is the pv state; the payload is the child call for t:a (haiku).
 pvcase() { printf '%s' "$2" >"$COMPAS_STATE_DIR/pv.json"; pvp; jq -c "${4:-.}" "$T/pin" >"$T/pin2"; pr "$1" "$T/pin2" "$3"; }
 # pvmut NAME WANT FILTER: the valid pv state (t:a execute, strikes 0) mutated by FILTER.
@@ -475,9 +452,9 @@ kmal() {
   local sid=$1 tp=$2 payload rc err nd
   shift 2
   payload=$(jq -nc --arg s "$sid" --arg tp "$tp" --arg p "$MAL" '
-    {agent_id:"child", session_id:$s, tool_input:{subagent_type:"general-purpose", model:"haiku", prompt:$p}}
+    {agent_id:"child", session_id:$s, tool_input:{subagent_type:"logic", model:"haiku", prompt:$p}}
     + (if $tp == "<none>" then {} else {transcript_path:$tp} end)')
-  err=$(AGENT_GATE_PLUGIN_ROOT="$T/installed" bash "$G" <<<"$payload" 2>&1); rc=$?
+  err=$(bash "$G" <<<"$payload" 2>&1); rc=$?
   n=$((n+1)); [[ $rc == 2 ]] || { f=$((f+1)); echo "FAIL r11 malformed sid=$sid tp=$tp rc=$rc: $err"; }
   for nd in "$@"; do
     if [[ $nd == !* ]]; then
@@ -501,8 +478,8 @@ kmal cs5 "$R10Z" 'TRACK: t:zz' 'bad compas state' "!$NOTMARK" '!must be exactly'
 for mk in 'TRACK: .' 'TRACK: ..'; do
   jq -nc --arg p "$mk"$'\nbody' --arg c "$T" '{session_id:"cs1", cwd:$c, tool_name:"Agent", tool_input:{subagent_type:"Explore", model:"haiku", prompt:$p}}' >"$T/pin"
   pr "main [$mk] marker denied by both" "$T/pin" deny
-  jq -nc --arg p "$mk"$'\nbody' --arg c "$T" '{session_id:"cs1", cwd:$c, tool_name:"Agent", tool_input:{subagent_type:"general-purpose", model:"haiku", prompt:$p}}' >"$T/pin"
-  pr "main general-purpose [$mk] marker denied by both" "$T/pin" deny
+  jq -nc --arg p "$mk"$'\nbody' --arg c "$T" '{session_id:"cs1", cwd:$c, tool_name:"Agent", tool_input:{subagent_type:"logic", model:"haiku", prompt:$p}}' >"$T/pin"
+  pr "main logic [$mk] marker denied by both" "$T/pin" deny
   pv "child [$mk] marker denied by both" ".tool_input.prompt = \"$mk\\nbody\"" deny
 done
 
@@ -512,7 +489,7 @@ done
 # or its id is invalid or absent. The child is pv's t:a (transcript A) unless the case says otherwise.
 tabc() {
   local gr cr side nd
-  AGENT_GATE_PLUGIN_ROOT="$T/installed" bash "$G" <"$2" >/dev/null 2>"$T/tg.err"; gr=$?
+  bash "$G" <"$2" >/dev/null 2>"$T/tg.err"; gr=$?
   bash "$CG" pretool <"$2" >/dev/null 2>"$T/tc.err"; cr=$?
   n=$((n+1)); [[ $gr == 2 && $cr == 2 ]] || { f=$((f+1)); echo "FAIL tabc $1: want deny, gate=$gr compas=$cr"; }
   for side in tg tc; do
@@ -563,7 +540,7 @@ tabc 'escaped NUL, session with no state, names TRACK and no labels' "$T/t_cs4_n
 #     does not decide the marker, compas.sh does, Req 3); CLI subcommand denials (phase/reset/learning/init: not hook calls).
 ovl() { # NAME FILE LABELS [JQ_FORBID_NOTE]: both scripts deny (rc 2), one stderr line each, TRACK: and "known labels: LABELS".
   local gr cr side
-  AGENT_GATE_PLUGIN_ROOT="$T/installed" bash "$G" <"$2" >/dev/null 2>"$T/tg.err"; gr=$?
+  bash "$G" <"$2" >/dev/null 2>"$T/tg.err"; gr=$?
   bash "$CG" pretool <"$2" >/dev/null 2>"$T/tc.err"; cr=$?
   n=$((n+1)); [[ $gr == 2 && $cr == 2 ]] || { f=$((f+1)); echo "FAIL ovl $1: want deny, gate=$gr compas=$cr"; }
   for side in tg tc; do
@@ -621,7 +598,7 @@ jq -c 'del(.agent_id) | .tool_input="x" | .session_id="pv"' "$T/tbase.json" >"$T
 # Malformed stdin: no session may be inferred, and the note must not claim a NUL (finding 3). rc 2, one line, no labels.
 mal() { # NAME FILE: both deny, one line each, no NUL claim, no TRACK labels inferred from the text.
   local gr cr side
-  AGENT_GATE_PLUGIN_ROOT="$T/installed" bash "$G" <"$2" >/dev/null 2>"$T/tg.err"; gr=$?
+  bash "$G" <"$2" >/dev/null 2>"$T/tg.err"; gr=$?
   bash "$CG" pretool <"$2" >/dev/null 2>"$T/tc.err"; cr=$?
   n=$((n+1)); [[ $gr == 2 && $cr == 2 ]] || { f=$((f+1)); echo "FAIL mal $1: want deny, gate=$gr compas=$cr"; }
   for side in tg tc; do
@@ -634,7 +611,7 @@ mal() { # NAME FILE: both deny, one line each, no NUL claim, no TRACK labels inf
 # gonly NAME FILE TRACK_TEXT LABELS_TEXT: the gate alone (PATH may be shimmed by the caller via SHIMPATH): rc 2, ONE stderr line.
 gonly() {
   local gr
-  PATH=${SHIMPATH:-$PATH} AGENT_GATE_PLUGIN_ROOT="$T/installed" bash "$G" <"$2" >/dev/null 2>"$T/tg.err"; gr=$?
+  PATH=${SHIMPATH:-$PATH} bash "$G" <"$2" >/dev/null 2>"$T/tg.err"; gr=$?
   n=$((n+1)); [[ $gr == 2 ]] || { f=$((f+1)); echo "FAIL gonly $1: want deny, rc=$gr"; }
   n=$((n+1)); [[ $(wc -l <"$T/tg.err") == 1 ]] || { f=$((f+1)); echo "FAIL gonly $1: not one stderr line: $(cat "$T/tg.err")"; }
   n=$((n+1)); [[ $(cat "$T/tg.err") == *"$3"* ]] || { f=$((f+1)); echo "FAIL gonly $1 lacks [$3]: $(cat "$T/tg.err")"; }
