@@ -636,6 +636,16 @@ setstate '.phase="plan" | .planned=false | .explored=true'; chk 0 subagent-stop 
 # Stderr note: printed for a grade Teacher stop without a verdict, not after a PASS.
 n=$((n+1)); setstate '.phase="grade" | .strikes=0'; bash "$G" subagent-stop <<<"$(tstop '' "$TR/nohb.jsonl")" 2>&1 >/dev/null | grep -q 'yielded no VERDICT' || { f=$((f+1)); echo 'FAIL no-verdict stderr note missing'; }
 n=$((n+1)); setstate '.phase="grade" | .strikes=0'; if bash "$G" subagent-stop <<<"$(tstop '' "$TR/pass.jsonl")" 2>&1 >/dev/null | grep -q 'yielded no VERDICT'; then f=$((f+1)); echo 'FAIL stderr note after PASS'; fi
+note() { setstate '.phase="grade" | .strikes=0'; bash "$G" subagent-stop <<<"$1" 2>&1 >/dev/null; }
+nchk() { n=$((n+1)); grep -q -- "$2" <<<"$1" || { f=$((f+1)); echo "FAIL note missing: $2"; }; }
+for t in 'codex:codex-rescue ' 'Codex:codex-rescue' 'codex:codex-rescue2' 'codex-rescue' ''; do
+  o=$(note "$(jq -nc --arg t "$t" '{session_id:"s1",agent_type:$t,last_assistant_message:"VERDICT: PASS"}')")
+  nchk "$o" 'case=agent-type-mismatch'; assert '.phase == "grade" and .strikes == 0'
+done
+o=$(note "$(stop codex:codex-rescue 'looks good, VERDICT: PASS.')"); nchk "$o" 'case=message-no-verdict'; assert '.phase == "grade" and .strikes == 0'
+o=$(note "$(tstop '' "$TR/nohb.jsonl")"); nchk "$o" 'case=transcript-fallback-empty'; assert '.phase == "grade" and .strikes == 0'
+n=$((n+1)); o=$(note "$(stop codex:codex-rescue 'VERDICT: PASS')"); [[ -z $o ]] || { f=$((f+1)); echo 'FAIL note on recognized verdict'; }
+n=$((n+1)); setstate '.phase="plan"'; o=$(bash "$G" subagent-stop <<<"$(stop Plan '')" 2>&1 >/dev/null); [[ $o != *grade-phase* ]] || { f=$((f+1)); echo 'FAIL grade note outside grade'; }
 start=$(date +%s%N); for i in {1..50}; do bash "$G" pretool <<<'{"session_id":"perf","tool_name":"Read"}' >/dev/null 2>&1; done; elapsed=$(( ($(date +%s%N)-start)/50/1000000 )); n=$((n+1)); [[ $elapsed -lt 50 ]] || { f=$((f+1)); echo "FAIL average ${elapsed}ms"; }
 echo "cases=$n fail=$f pretool_avg=${elapsed}ms"
 [[ $f -eq 0 ]]
