@@ -19,13 +19,13 @@ childbash() { jq -nc --arg c "$1" '{agent_id:"child",tool_name:"Bash",tool_input
 chk 0 pretool '{}'
 chk 0 session-start '{"session_id":"s1"}'
 assert '.phase == "explore" and .explored == false and .planned == false and .executed == false and .strikes == 0 and .repo_tier == "unknown" and .session_id == "s1"'
-# Explore, then Plan, then Student execute, then Explore verify, then Teacher grade.
+# Explore, then Teacher plan-lock (VERDICT: PASS), then Student execute, then Explore verify, then Teacher grade.
 chk 0 subagent-stop "$(stop Plan '')"; assert '.phase == "explore"'
 chk 0 subagent-stop "$(stop action '')"; assert '.phase == "explore"'
 chk 0 subagent-stop "$(stop Explore '')"; assert '.phase == "plan" and .explored'
 chk 0 subagent-stop "$(stop Explore '')"; assert '.phase == "plan"'
 chk 0 subagent-stop "$(stop action '')"; assert '.phase == "plan" and (.planned|not)'
-chk 0 subagent-stop "$(stop Plan '')"; assert '.phase == "execute" and .planned'
+chk 0 subagent-stop "$(stop action 'VERDICT: PASS')"; assert '.phase == "execute" and .planned'
 chk 0 subagent-stop "$(stop action '')"; assert '.phase == "execute" and (.executed|not)'
 chk 0 subagent-stop "$(stop logic '')"; assert '.phase == "verify" and .executed'
 chk 0 subagent-stop "$(stop Explore '')"; assert '.phase == "grade"'
@@ -46,9 +46,35 @@ chk 0 reset '{}'; assert '.phase == "explore" and .strikes == 0 and (.executed|n
 setstate '.phase="quarantine" | .strikes=3'; chk 0 reset '{}'; assert '.phase == "explore" and .strikes == 0'
 setstate '.phase="grade" | .strikes=0'; chk 0 subagent-stop "$(stop action 'VERDICT: FAIL')"; setstate '.phase="grade"'; chk 0 subagent-stop "$(stop action 'VERDICT: PASS')"; assert '.phase == "done" and .strikes == 0'
 setstate '.phase="plan" | .planned=false | .explored=true'; chk 0 subagent-stop "$(stop action '')"; assert '.phase == "plan" and (.planned|not)'
-setstate '.phase="plan" | .planned=false | .explored=true'; chk 0 pretool "$(agent Plan opus)"; assert '.phase == "plan"'
-chk 2 pretool "$(agent action haiku 'READ-ONLY review')"
-setstate '.phase="explore"'
+setstate '.phase="plan" | .planned=false | .explored=true'; chk 2 pretool "$(agent Plan opus)"; assert '.phase == "plan"'
+chk 2 pretool "$(agent action haiku 'review')"
+# Plan-phase Teacher lock (A1): action needs READ-ONLY and no --write/--background; Plan (any model) and general-purpose never.
+chk 0 pretool "$(agent action haiku 'READ-ONLY review')"
+chk 2 pretool "$(agent action haiku 'READ-ONLY review --write')"
+chk 2 pretool "$(agent action haiku 'READ-ONLY review --background')"
+chk 2 pretool "$(agent Plan sonnet 'READ-ONLY plan')"; chk 2 pretool "$(agent general-purpose opus 'READ-ONLY review')"
+# Retired Plan stop changes nothing; Teacher FAIL in plan changes nothing (no strike); no verdict changes nothing.
+chk 0 subagent-stop "$(stop Plan 'VERDICT: PASS')"; assert '.phase == "plan" and (.planned|not) and .strikes == 0'
+chk 0 subagent-stop "$(stop action 'VERDICT: FAIL')"; assert '.phase == "plan" and (.planned|not) and .strikes == 0 and .explored'
+setstate '.strikes=1'; chk 0 subagent-stop "$(stop action 'VERDICT: FAIL')"; assert '.phase == "plan" and .strikes == 1 and (.planned|not)'
+chk 0 subagent-stop "$(stop action '')"; assert '.phase == "plan" and (.planned|not) and .strikes == 1'
+setstate '.phase="explore" | .strikes=0'
+# feelings recon (F1, main thread): READ-ONLY required, no --write/--background, any model, six phases below strikes 3.
+for ph in explore plan execute verify grade done; do
+  setstate ".phase=\"$ph\" | .strikes=0"
+  chk 0 pretool "$(agent feelings '' 'READ-ONLY recon')"; chk 0 pretool "$(agent feelings haiku $'recon\nREAD-ONLY')"
+  chk 2 pretool "$(agent feelings '' 'recon')"; chk 2 pretool "$(agent feelings '' 'READ-ONLY recon --write')"; chk 2 pretool "$(agent feelings '' 'READ-ONLY recon --background')"
+done
+setstate '.phase="explore" | .strikes=2'; chk 0 pretool "$(agent feelings '' 'READ-ONLY recon')"
+setstate '.phase="explore" | .strikes=3'; chk 2 pretool "$(agent feelings '' 'READ-ONLY recon')"
+setstate '.phase="quarantine" | .strikes=3'; chk 2 pretool "$(agent feelings '' 'READ-ONLY recon')"
+# A feelings stop is advisory: it changes no state in plan or grade (verdict text or not).
+for ph in plan grade; do
+  setstate ".phase=\"$ph\" | .strikes=1 | .planned=false | .explored=true"; before=$(cat "$ROUTER_STATE_DIR/s1.json")
+  chk 0 subagent-stop "$(stop feelings 'VERDICT: PASS')"; n=$((n+1)); [[ $(cat "$ROUTER_STATE_DIR/s1.json") == "$before" ]] || { f=$((f+1)); echo "FAIL feelings stop changed state in $ph"; }
+  chk 0 subagent-stop "$(stop feelings 'VERDICT: FAIL')"; n=$((n+1)); [[ $(cat "$ROUTER_STATE_DIR/s1.json") == "$before" ]] || { f=$((f+1)); echo "FAIL feelings FAIL stop changed state in $ph"; }
+done
+setstate '.phase="explore" | .strikes=0'
 setstate '.phase="grade" | .strikes=0'; chk 0 subagent-stop "$(stop action $'VERDICT: PASS\nVERDICT: FAIL')"; assert '.phase == "execute" and .strikes == 1'
 setstate '.phase="grade" | .strikes=0'; chk 0 subagent-stop "$(stop action 'Emit VERDICT: PASS or VERDICT: FAIL')"; assert '.phase == "grade" and .strikes == 0'
 setstate '.phase="grade" | .strikes=0'; chk 0 subagent-stop "$(stop Plan 'VERDICT: PASS')"; assert '.phase == "grade"'
@@ -67,18 +93,22 @@ done
 setstate '.phase="grade" | .strikes=0'; chk 0 subagent-stop '{"session_id":"s1","agent_type":"action","last_assistant_message":5}'; assert '.phase == "grade" and .strikes == 0'
 setstate '.phase="done"'; chk 0 pretool "$(agent Explore haiku)"; assert '.phase == "explore" and (.explored|not) and (.planned|not) and .strikes == 0'
 for phase in explore plan execute verify grade done quarantine; do
-  for type in Explore Plan action logic general-purpose claude wrong; do
+  for type in Explore feelings Plan action logic general-purpose claude wrong; do
     for model in haiku sonnet opus; do
       for strikes in 0 1 2 3; do
         setstate ".phase=\"$phase\" | .strikes=$strikes"
         exp=2; tp=
         case "$phase:$type" in
           explore:Explore|verify:Explore|done:Explore) [[ $model == haiku ]] && exp=0 ;;
-          plan:Plan) [[ $model == opus ]] && exp=0 ;;
-          grade:action) exp=0; tp='READ-ONLY review' ;;
+          plan:action|grade:action) exp=0; tp='READ-ONLY review' ;;
           execute:logic)
             case "$strikes:$model" in 0:haiku|1:sonnet|2:opus|3:opus) exp=0 ;; esac ;;
         esac
+        # feelings (F1): main thread only, any model, READ-ONLY, in six phases below strikes 3 (quarantine denied).
+        if [[ $type == feelings ]]; then
+          tp='READ-ONLY recon'
+          [[ $phase != quarantine && $strikes -lt 3 ]] && exp=0
+        fi
         chk "$exp" pretool "$(agent "$type" "$model" "$tp")"
       done
     done
@@ -114,10 +144,11 @@ done
 for cmd in 'bash config/.claude/hooks/router.sh reset' 'router.sh reset' 'ROUTER_STATE_DIR=/x bash router.sh reset' '/example/repo/config/.claude/hooks/router.sh reset' 'cd x && bash router.sh reset'; do
   chk 2 pretool "$(bashpayload "$cmd")"
 done
-# Child (subagent) Bash may run tests; Explore and Plan may not be called from a child.
+# Child (subagent) Bash may run tests; Explore, feelings and Plan may not be called from a child.
 for cmd in 'bash config/.claude/hooks/router.test.sh' 'npm test' 'pytest'; do chk 0 pretool "$(childbash "$cmd")"; done
 childagent() { jq -nc --arg t "$1" '{agent_id:"child",tool_name:"Agent",tool_input:{subagent_type:$t,model:"haiku"}}'; }
-for t in Explore Plan; do chk 2 pretool "$(childagent "$t")"; done
+for t in Explore feelings Plan; do chk 2 pretool "$(childagent "$t")"; done
+chk 2 pretool '{"agent_id":"child","tool_name":"Task","tool_input":{"subagent_type":"feelings","prompt":"READ-ONLY recon"}}'
 chk 2 pretool "$(childagent general-purpose)"; chk 2 pretool "$(childagent claude)"; chk 0 pretool "$(childagent logic)"
 chk 2 pretool '{"agent_id":"child","tool_name":"Task","tool_input":{"subagent_type":"Plan"}}'
 # Subagent (child) Bash: git push and send-pack denied; everything else allowed.
@@ -242,7 +273,7 @@ rawchk() { # expected rc for a payload with no session_id injection
 }
 for ph in explore execute grade done; do
   for strikes in 0 1 2 3; do
-    for type in Explore Plan action logic general-purpose claude wrong; do
+    for type in Explore feelings Plan action logic general-purpose claude wrong; do
       for model in haiku sonnet opus unknown; do
         setstate ".phase=\"$ph\" | .strikes=$strikes"
         before=$(cat "$ROUTER_STATE_DIR/s1.json")
@@ -281,7 +312,7 @@ chk 0 subagent-stop '{"session_id":"s1","agent_id":"child","agent_type":"logic"}
 childtask() { childagent2 "$@" | jq -c '.tool_name="Task"'; }
 for ph in explore execute grade done; do
   for strikes in 0 1 2 3; do
-    for type in Explore Plan action logic general-purpose claude wrong; do
+    for type in Explore feelings Plan action logic general-purpose claude wrong; do
       for model in haiku sonnet opus unknown; do
         setstate ".phase=\"$ph\" | .strikes=$strikes"
         before=$(cat "$ROUTER_STATE_DIR/s1.json")
@@ -304,6 +335,7 @@ for big in 1e100 99999999999999999999999999 1e400; do
       chk 0 pretool "$(childagent2 logic sonnet | jq -c --arg t "$tool" '.tool_name=$t')"
       chk 0 pretool "$(childagent2 logic haiku | jq -c --arg t "$tool" '.tool_name=$t')"
       chk 2 pretool "$(childagent2 Plan haiku | jq -c --arg t "$tool" '.tool_name=$t')"
+      chk 2 pretool "$(childagent2 feelings haiku | jq -c --arg t "$tool" '.tool_name=$t')"
       chk 2 pretool "$(childagent2 general-purpose unknown | jq -c --arg t "$tool" '.tool_name=$t')"
     done
   done
@@ -562,9 +594,10 @@ rm -f "$TR/fifo.jsonl"
 tv 'VERDICT: FAIL' "$TR/pass.jsonl"; assert '.phase == "execute" and .strikes == 1'
 tv 'VERDICT: PASS' ''; assert '.phase == "done"'
 tv $'VERDICT: PASS\nthanks' "$TR/fail.jsonl"; assert '.phase == "execute" and .strikes == 1'
-# Only Teacher stops in grade use the transcript.
+# Only Teacher stops in grade or plan use the transcript; a retired Plan stop never does.
 setstate '.phase="grade" | .strikes=0'; chk 0 subagent-stop "$(jq -nc --arg p "$TR/pass.jsonl" '{session_id:"s1",agent_type:"Plan",last_assistant_message:"",agent_transcript_path:$p}')"; assert '.phase == "grade" and .strikes == 0'
-setstate '.phase="plan" | .planned=false | .explored=true'; chk 0 subagent-stop "$(jq -nc --arg p "$TR/pass.jsonl" '{session_id:"s1",agent_type:"action",last_assistant_message:"",agent_transcript_path:$p}')"; assert '.phase == "plan" and (.planned|not)'
+setstate '.phase="plan" | .planned=false | .explored=true'; chk 0 subagent-stop "$(jq -nc --arg p "$TR/pass.jsonl" '{session_id:"s1",agent_type:"action",last_assistant_message:"",agent_transcript_path:$p}')"; assert '.phase == "execute" and .planned'
+setstate '.phase="plan" | .planned=false | .explored=true | .strikes=1'; chk 0 subagent-stop "$(jq -nc --arg p "$TR/fail.jsonl" '{session_id:"s1",agent_type:"action",last_assistant_message:"",agent_transcript_path:$p}')"; assert '.phase == "plan" and (.planned|not) and .strikes == 1'
 # Stderr note: printed for a grade Teacher stop without a verdict, not after a PASS.
 n=$((n+1)); setstate '.phase="grade" | .strikes=0'; bash "$G" subagent-stop <<<"$(tstop '' "$TR/nohb.jsonl")" 2>&1 >/dev/null | grep -q 'yielded no VERDICT' || { f=$((f+1)); echo 'FAIL no-verdict stderr note missing'; }
 n=$((n+1)); setstate '.phase="grade" | .strikes=0'; if bash "$G" subagent-stop <<<"$(tstop '' "$TR/pass.jsonl")" 2>&1 >/dev/null | grep -q 'yielded no VERDICT'; then f=$((f+1)); echo 'FAIL stderr note after PASS'; fi

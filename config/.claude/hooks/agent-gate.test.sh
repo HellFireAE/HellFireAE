@@ -24,13 +24,16 @@ chk() { # expect type model [prompt] [hint]
     f=$((f+1)); echo "FAIL want=$exp type=$type model=$model rc=$rc: $err"
   fi
 }
-chk allow Explore ""; chk allow Plan ""
+chk allow Explore ""; chk deny Plan "" "" "Agent(Plan) is retired"
 chk deny Explore2 ""; chk deny Planner ""; chk deny explore ""
+# F1: feelings is main-thread recon with or without a model (legacy: type-level only; the compas group adds TRACK and READ-ONLY).
+chk allow feelings ""; chk allow feelings haiku; chk allow feelings opus
+chk deny feelings2 ""; chk deny Feelings ""
 # Teacher: action is allowed always (no plugin presence check); codex names are denied.
 chk allow action ""; chk allow action "" "READ-ONLY review --wait"
 chk deny codex:codex-rescue ""; chk deny codex: ""; chk deny codex:../x ""; chk deny codex:other ""; chk deny Action ""
 # Deny message names the real allowed set (main-thread recon, Teacher, Student ladder).
-chk deny Planner "" "" "Agent(Plan, opus)"; chk deny Explore2 "" "" "Agent(Explore, haiku)"
+chk deny Planner "" "" "Agent(feelings)"; chk deny Explore2 "" "" "Agent(Explore, haiku)"
 chk deny Explore2 "" "" "Agent(action)"; chk deny Explore2 "" "" "Agent(logic)"
 # Students: only logic on the haiku/sonnet/opus ladder. general-purpose and claude are not Students any more.
 for model in haiku sonnet opus; do
@@ -55,10 +58,10 @@ for payload in '{"agent_id":"nested","tool_input":{"subagent_type":"logic","mode
   rc=0; bash "$G" <<<"$payload" >/dev/null 2>&1 || rc=$?
   n=$((n+1)); [[ $rc -eq 2 ]] || { f=$((f+1)); echo "FAIL nested agent rc=$rc (want 2: no state = haiku grade)"; }
 done
-# Subagents (agent_id set) may not call Explore or Plan; other child calls keep the existing allowance.
-for t in Explore Plan; do
+# Subagents (agent_id set) may not call Explore, feelings or Plan; other child calls keep the existing allowance.
+for t in Explore feelings Plan; do
   rc=0; err=$(bash "$G" <<<"$(jq -nc --arg t "$t" '{agent_id:"child",tool_input:{subagent_type:$t,model:"haiku"}}')" 2>&1) || rc=$?
-  n=$((n+1)); [[ $rc -eq 2 && $err == *"may not call Explore or Plan"* ]] || { f=$((f+1)); echo "FAIL child $t rc=$rc: $err"; }
+  n=$((n+1)); [[ $rc -eq 2 && $err == *"may not call Explore, feelings or Plan"* ]] || { f=$((f+1)); echo "FAIL child $t rc=$rc: $err"; }
 done
 # Gap A: child logic/sonnet is allowed only at grade sonnet, so seed this session's strikes at 1.
 printf '{"strikes":1,"session_id":"child-s1"}\n' > "$T/state/child-s1.json"
@@ -82,7 +85,7 @@ cchk() { # want(allow|deny) sid type model|<none> [prompt]
   fi
 }
 for s in 0 1 2 3; do
-  for type in Explore Plan action logic claude general-purpose wrong; do
+  for type in Explore feelings Plan action logic claude general-purpose wrong; do
     for model in haiku sonnet opus unknown; do
       exp=deny
       if [[ $type == logic ]]; then
@@ -132,7 +135,7 @@ lpar allow '../x' logic haiku; lpar deny '../x' logic opus
 # Same child matrix for the Task tool name.
 for CTOOL in Task Agent; do
   for s in 0 1 2 3; do
-    for type in Explore Plan action logic claude general-purpose wrong; do
+    for type in Explore feelings Plan action logic claude general-purpose wrong; do
       for model in haiku sonnet opus unknown; do
         exp=deny
         if [[ $type == logic ]]; then
@@ -194,8 +197,8 @@ kchk allow cs1 "$C" logic haiku; kchk deny cs1 "$C" logic sonnet
 kchk allow cs1 "$T/projects/crlf.jsonl" logic haiku
 kchk allow cs2 "$B" logic opus; kchk deny cs3 "$A" logic sonnet
 kchk allow cs1 "$B" logic opus; kchk deny cs1 "$A" logic opus
-# Types and models: Explore, Plan, action, general-purpose, claude and unknown types are denied; models outside haiku/sonnet/opus are denied.
-for t in Explore Plan action general-purpose claude wrong; do kchk deny cs1 "$A" "$t" haiku; done
+# Types and models: Explore, feelings, Plan, action, general-purpose, claude and unknown types are denied for a child; models outside haiku/sonnet/opus are denied.
+for t in Explore feelings Plan action general-purpose claude wrong; do kchk deny cs1 "$A" "$t" haiku; done
 for m in unknown '' Sonnet; do kchk deny cs1 "$B" logic "$m"; done
 # Unresolved, unknown and rejected transcript labels, and absent or rejected transcript_path, all deny with the TRACK: message.
 kchk deny cs1 '<none>' logic haiku '' 'TRACK:'
@@ -223,10 +226,13 @@ kchk deny cs1 "$A" logic sonnet $'TRACK: t:a\ndo work'
 kchk deny cs1 "$C" logic haiku $'TRACK: t:c\ndo work'
 kchk deny cs1 "$V" logic haiku $'TRACK: t:v\ndo work'
 kchk allow cs1 "$B" logic sonnet $'TRACK: t:b\ndo work'
-# Child Explore or Plan is denied (ADR 0018), as in the legacy group.
-kchk deny cs1 "$A" Explore haiku; kchk deny cs1 "$A" Plan haiku
-# Main-thread decisions are unchanged in compas mode (no state read): the same probes as the legacy group.
-chk allow Explore ""; chk allow Plan ""; chk deny Explore2 ""; chk deny logic ""
+# Child Explore, feelings or Plan is denied (ADR 0018, F1), as in the legacy group.
+kchk deny cs1 "$A" Explore haiku; kchk deny cs1 "$A" feelings haiku; kchk deny cs1 "$A" Plan haiku
+# F1/A1: main-thread feelings with TRACK and READ-ONLY is allowed in every phase; Plan is retired; Teacher plan-lock needs READ-ONLY.
+kchk deny cs1 "$A" feelings haiku $'TRACK: t:a\nREAD-ONLY recon' 'may not call Explore, feelings or Plan'
+kchk deny cs1 "$A" feelings haiku $'TRACK: t:a\nREAD-ONLY --write' 'may not call Explore, feelings or Plan'
+# Main-thread decisions are unchanged in compas mode (no state read), except Plan is retired and feelings needs its marker.
+chk allow Explore ""; chk deny Plan "" "" "Agent(Plan) is retired"; chk deny Explore2 ""; chk deny logic ""
 chk allow logic opus ""; chk deny general-purpose haiku
 chk deny Explore2 "" "" "Agent(Explore, haiku)"
 # Mode selection (spec Definitions, Operating mode): ms has compas strikes 2 (opus allowed) and legacy strikes 0 (haiku only).

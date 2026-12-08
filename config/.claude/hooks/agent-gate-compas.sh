@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # PreToolUse (matcher: Agent). Phase-agnostic allowlist: compas.sh enforces phase and the Student model ladder per track.
-# Teacher (action) is allowed always. Explore and Plan are main-thread recon only (ADR 0018): denied when the caller is a subagent.
+# Teacher (action) is allowed always in the legacy mode; in compas mode a main-thread action or feelings call needs a TRACK: line
+# and a READ-ONLY marker with no --write or --background (compas.sh decides the phase). Explore and feelings are main-thread
+# recon only (ADR 0018): denied when the caller is a subagent. Plan is retired (conductor-engine ADR 0025, cited as proposed).
 # Subagent Agent/Task calls: logic with model at or below the grade (spec Requirement 10).
 # Default (compas) mode: the grade is the strikes of the child's own track entry in $COMPAS_STATE_DIR/<session_id>.json.
 # The track is the transcript label of transcript_path (compas.sh transcript-label), and a labelled prompt must name the same
@@ -96,7 +98,25 @@ compas_rank() {
   grade_out=$strikes
   grade_L=$L
 }
-deny() { echo "agent-gate: ${1:-denied}. Allowed: main thread Agent(Explore, haiku) and Agent(Plan, opus) for recon; Agent(action) as read-only Teacher; Agent(logic) with model haiku, sonnet or opus as Student. Subagents may not call Explore or Plan." >&2; exit 2; }
+deny() { echo "agent-gate: ${1:-denied}. Allowed: main thread Agent(Explore, haiku) and Agent(feelings) for recon; Agent(action) as read-only Teacher; Agent(logic) with model haiku, sonnet or opus as Student. Subagents may not call Explore, feelings or Plan." >&2; exit 2; }
+# Plan retirement text (P1): the same denial in the legacy and the compas gate. Compas mode names TRACK and the known labels.
+RETIRED_MSG='Agent(Plan) is retired (conductor-engine ADR 0025). Recon is Agent(Explore, haiku) or Agent(feelings) with TRACK and READ-ONLY; the Teacher (action) writes the plan in phase plan.'
+retired_deny() {
+  local ml= re='^TRACK: ([A-Za-z0-9._:-]{1,64})$'
+  if ((legacy_mode)); then echo "agent-gate: $RETIRED_MSG" >&2; exit 2; fi
+  if [[ $lab0 =~ $re && ${BASH_REMATCH[1]} != . && ${BASH_REMATCH[1]} != .. ]]; then ml=${BASH_REMATCH[1]}; fi
+  track_deny "$ml" "$RETIRED_MSG"
+}
+# main_ro_gate WHAT: compas mode only, for a main-thread feelings or Teacher (action) call. The same rule compas.sh applies in
+# main_dispatch: the first prompt line is TRACK: <label>, the prompt has READ-ONLY, and it has no --write and no --background.
+main_ro_gate() {
+  local pr ml= re='^TRACK: ([A-Za-z0-9._:-]{1,64})$'
+  jget pr 'if (.tool_input.prompt | type) == "string" then .tool_input.prompt else "" end' || pr=
+  [[ $lab0 == TRACK:* ]] || track_deny '' 'the first non-blank line of the prompt must be TRACK: <label> (no marker found)'
+  if [[ $lab0 =~ $re ]]; then ml=${BASH_REMATCH[1]}; fi
+  [[ $pr == *READ-ONLY* && $pr != *--write* && $pr != *--background* ]] || track_deny "$ml" "$1 needs a READ-ONLY marker and no --write or --background"
+  return 0
+}
 command -v jq >/dev/null || deny "jq missing"
 router_dir=${ROUTER_STATE_DIR:-$HOME/.claude/state/router}
 COMPAS_STATE_DIR=${COMPAS_STATE_DIR:-$HOME/.claude/state/compas}
@@ -162,17 +182,22 @@ fi
 choice=$(jq -er -s '
   if length != 1 or (.[0] | type) != "object" then error("bad payload")
   elif (.[0].agent_id | type) == "string" and (.[0].agent_id | length) > 0 then
-    (if (.[0].tool_input | type) == "object" and (.[0].tool_input.subagent_type | IN("Explore","Plan")) then "child_recon" else "child" end)
+    (if (.[0].tool_input | type) == "object" and (.[0].tool_input.subagent_type | IN("Explore","Plan","feelings")) then "child_recon" else "child" end)
   elif (.[0].tool_input | type) != "object" then error("bad tool_input")
   else .[0].tool_input as $input |
-    if $input.subagent_type == "Explore" or $input.subagent_type == "Plan" then "always"
-    elif $input.subagent_type == "action" then "always"
+    if $input.subagent_type == "Explore" then "always"
+    elif $input.subagent_type == "feelings" then "feelings"
+    elif $input.subagent_type == "Plan" then "retired"
+    elif $input.subagent_type == "action" then "teacher"
     elif ($input.subagent_type == "logic") and ($input.model | IN("haiku","sonnet","opus")) then "always"
     else "deny" end
   end' <<<"$payload" 2>/dev/null) || { ((legacy_mode)) && deny "bad payload"; track_deny '' "bad payload: the Agent call could not be classified"; }
 case $choice in
   always) exit 0 ;;
+  feelings) ((legacy_mode)) || main_ro_gate feelings; exit 0 ;;
+  teacher) ((legacy_mode)) || main_ro_gate action; exit 0 ;;
+  retired) retired_deny ;;
   child) child_gate; exit 0 ;;
-  child_recon) if ((legacy_mode)); then deny "subagent may not call Explore or Plan"; else track_deny '' "subagent may not call Explore or Plan"; fi ;;
+  child_recon) if ((legacy_mode)); then deny "subagent may not call Explore, feelings or Plan"; else track_deny '' "subagent may not call Explore, feelings or Plan"; fi ;;
   *) deny "agent type or model not allowed" ;;
 esac

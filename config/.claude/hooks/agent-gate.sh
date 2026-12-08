@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # PreToolUse (matcher: Agent). Phase-agnostic allowlist: router.sh enforces phase and the
 # Student model ladder. Teacher (action) is allowed always.
-# Explore and Plan are main-thread recon only (ADR 0018): denied when the caller is a subagent.
+# Explore and feelings are main-thread recon only (ADR 0018): denied when the caller is a subagent. Plan is retired
+# (conductor-engine ADR 0025, cited as proposed): every Agent(Plan) is denied, main thread and subagent alike.
 # Subagent Agent/Task calls (Gap A, Phase 2): logic with model at or below the session grade
 # (strikes from $ROUTER_STATE_DIR/<session_id>.json, read-only; missing = 0). Same case table as router.sh child_agent_gate.
 child_deny() { echo "agent-gate: ${1:-denied}. Subagent Agent/Task calls are allowed only for logic with model haiku, sonnet or opus, at or below the session grade (strikes 0 = haiku, 1 = sonnet, 2+ = opus)." >&2; exit 2; }
@@ -24,17 +25,20 @@ child_gate() {
   ((want <= rank)) || child_deny "subagent model above the session grade"
   return 0
 }
-deny() { echo "agent-gate: ${1:-denied}. Allowed: main thread Agent(Explore, haiku) and Agent(Plan, opus) for recon; Agent(action) as read-only Teacher; Agent(logic) with model haiku, sonnet or opus as Student. Subagents may not call Explore or Plan." >&2; exit 2; }
+deny() { echo "agent-gate: ${1:-denied}. Allowed: main thread Agent(Explore, haiku) and Agent(feelings) for recon; Agent(action) as read-only Teacher; Agent(logic) with model haiku, sonnet or opus as Student. Subagents may not call Explore, feelings or Plan." >&2; exit 2; }
+# Plan retirement text (P1): the same denial in the legacy and the compas gate (agent-gate-compas.sh).
+RETIRED_MSG='Agent(Plan) is retired (conductor-engine ADR 0025). Recon is Agent(Explore, haiku) or Agent(feelings) with TRACK and READ-ONLY; the Teacher (action) writes the plan in phase plan.'
 command -v jq >/dev/null || deny "jq missing"
 state_dir=${ROUTER_STATE_DIR:-$HOME/.claude/state/router}
 payload=$(cat) || deny "bad payload"
 choice=$(jq -er -s '
   if length != 1 or (.[0] | type) != "object" then error("bad payload")
   elif (.[0].agent_id | type) == "string" and (.[0].agent_id | length) > 0 then
-    (if (.[0].tool_input | type) == "object" and (.[0].tool_input.subagent_type | IN("Explore","Plan")) then "child_recon" else "child" end)
+    (if (.[0].tool_input | type) == "object" and (.[0].tool_input.subagent_type | IN("Explore","Plan","feelings")) then "child_recon" else "child" end)
   elif (.[0].tool_input | type) != "object" then error("bad tool_input")
   else .[0].tool_input as $input |
-    if $input.subagent_type == "Explore" or $input.subagent_type == "Plan" then "always"
+    if $input.subagent_type == "Explore" or $input.subagent_type == "feelings" then "always"
+    elif $input.subagent_type == "Plan" then "retired"
     elif $input.subagent_type == "action" then "always"
     elif ($input.subagent_type == "logic") and ($input.model | IN("haiku","sonnet","opus")) then "always"
     else "deny" end
@@ -42,6 +46,7 @@ choice=$(jq -er -s '
 case $choice in
   always) exit 0 ;;
   child) child_gate; exit 0 ;;
-  child_recon) deny "subagent may not call Explore or Plan" ;;
+  child_recon) deny "subagent may not call Explore, feelings or Plan" ;;
+  retired) echo "agent-gate: $RETIRED_MSG" >&2; exit 2 ;;
   *) deny "agent type or model not allowed" ;;
 esac

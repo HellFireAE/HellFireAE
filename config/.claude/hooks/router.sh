@@ -4,21 +4,24 @@
 # Two-tier model (ADR 0018; supersedes router-relevant parts of ADR 0016). Main thread = Maintainer:
 # state router, track manager, git/PR owner; no source edits, no test runs (Bash test commands denied).
 # Agent/Task are gated by phase:
-#   explore: Explore(haiku) recon -> plan: Plan(opus) recon (main-thread, read-only; Teacher is NOT allowed here)
+#   explore: Explore(haiku) recon or feelings recon (main-thread, READ-ONLY, advisory: no state change)
+#   -> plan: Teacher (action, READ-ONLY, locks the plan; VERDICT: PASS -> execute with planned=true; FAIL changes nothing)
 #   -> execute: Student (logic only; general-purpose and claude are denied; model haiku/sonnet/opus by strikes) -> verify: Explore(haiku)
 #   -> grade: Teacher (action, read-only, ends with a bare VERDICT line) -> done.
+# Plan (Agent(Plan)) is retired (conductor-engine ADR 0025, proposed): denied everywhere, main thread and child.
+# feelings is allowed for the main thread in explore, plan, execute, verify, grade and done (READ-ONLY, below strikes 3), never a child.
 # 3 consecutive FAILs on one phase -> quarantine (all main-thread Agent/Task denied). Human recovery: reset.
 # Gap C: that quarantine also writes $ROUTER_STATE_DIR/quarantine/<sha256 of the canonical git root of the payload cwd>.json
 # (cwd itself outside git). A main-thread Agent/Task is denied while that marker exists, whatever the session state says;
 # session-start and init of a new state start in quarantine while it exists; a quarantined state is never overwritten by
 # session-start. Reset removes the cwd repo's marker first, then clears the session state from any cwd.
 # Child (subagent) callers: Agent/Task only for logic at or below the session grade (Gap A, read-only:
-# strikes 0 = haiku, 1 = sonnet, 2+ = opus; missing state = 0); Explore and Plan denied; git push/send-pack, remote mutation (git remote add|set-url|..., gh pr merge|close|create|review,
+# strikes 0 = haiku, 1 = sonnet, 2+ = opus; missing state = 0); Explore, feelings and Plan denied; git push/send-pack, remote mutation (git remote add|set-url|..., gh pr merge|close|create|review,
 # gh release create, gh api mutating methods or body flags without explicit -X GET, remote branch/ref deletion) and router reset|phase
 # denied (best-effort).
 # Quarantine is per plan_phase (set with 'router.sh phase [--session <sid>] <label>'): 3 consecutive FAILs on one label quarantine; changing label resets strikes.
-# Teacher calls (grade phase only) are refused unless the prompt contains READ-ONLY and neither --write nor
-# --background. READ-ONLY is a prompt convention (action.md), so this guards against mistakes, not a sandbox.
+# Teacher calls (grade and plan phases) and main-thread feelings calls are refused unless the prompt contains READ-ONLY and
+# neither --write nor --background. READ-ONLY is a prompt convention (action.md), so this guards against mistakes, not a sandbox.
 TEACHER_TYPE="action"
 QUARANTINE_STRIKES=3
 # Command-position prefix: start of line or after ; & | ( or backtick, then optional wrappers and path.
@@ -110,7 +113,7 @@ child_agent_gate() {
   m=$(jq -r 'if (.tool_input.model|type)=="string" then .tool_input.model else "" end' <<<"$payload")
   sid=$(jq -r 'if (.session_id|type)=="string" then .session_id else "" end' <<<"$payload")
   case $t in
-    Explore|Plan) deny 'subagents may not call Explore or Plan; recon is main-thread only' ;;
+    Explore|feelings|Plan) deny 'subagent may not call Explore, feelings or Plan' ;;
     logic) ;;
     *) deny 'subagent Agent calls are limited to logic Students at or below the session grade (haiku, sonnet, opus)' ;;
   esac
@@ -267,8 +270,8 @@ case $sub in
         elif $s.phase == "done" and $i.subagent_type == "Explore" and $i.model == "haiku" then "restart"
         elif (($s.phase == "explore" or $s.phase == "verify") and $i.subagent_type == "Explore" and $i.model == "haiku")
           or ($s.phase == "execute" and $i.subagent_type == "logic" and $i.model == (if $s.strikes == 0 then "haiku" elif $s.strikes == 1 then "sonnet" else "opus" end))
-          or ($s.phase == "plan" and $i.subagent_type == "Plan" and $i.model == "opus")
-          or ($s.phase == "grade" and $i.subagent_type == $teacher and ($i.prompt|type)=="string" and ($i.prompt|contains("READ-ONLY")) and ($i.prompt|contains("--write")|not) and ($i.prompt|contains("--background")|not)) then "allow" else "deny" end
+          or (($s.phase == "plan" or $s.phase == "grade") and $i.subagent_type == $teacher and ($i.prompt|type)=="string" and ($i.prompt|contains("READ-ONLY")) and ($i.prompt|contains("--write")|not) and ($i.prompt|contains("--background")|not))
+          or ($i.subagent_type == "feelings" and ($s.phase | IN("explore","plan","execute","verify","grade","done")) and $s.strikes < 3 and ($i.prompt|type)=="string" and ($i.prompt|contains("READ-ONLY")) and ($i.prompt|contains("--write")|not) and ($i.prompt|contains("--background")|not)) then "allow" else "deny" end
       else "allow" end end' <(printf '%s\n' "$payload") "$state" 2>/dev/null) || deny 'bad state or payload'
     case $result in
       allow) exit 0 ;;
@@ -291,7 +294,7 @@ trap 'rm -f "$tmp"' EXIT
 # message itself has no exact verdict line. hv is only ever PASS, FAIL or empty.
 atp=
 hv=
-if [[ $sub == subagent-stop && $(jq -r '.phase' "$state") == grade && $(jq -r '.agent_type // ""' <<<"$payload") == "$TEACHER_TYPE" ]]; then
+if [[ $sub == subagent-stop && ( $(jq -r '.phase' "$state") == grade || $(jq -r '.phase' "$state") == plan ) && $(jq -r '.agent_type // ""' <<<"$payload") == "$TEACHER_TYPE" ]]; then
   if ! jq -e '.last_assistant_message | if type=="string" then ([split("\n")[] | select(test("^\\s*$")|not)] | last // "" | sub("\r$";"")) else "" end | . == "VERDICT: PASS" or . == "VERDICT: FAIL"' <<<"$payload" >/dev/null 2>&1; then
     # Extracted with jq -j plus a sentinel so a trailing newline in the path is kept (and then rejected), never stripped.
     # jq also maps any path containing a newline, CR or NUL to "" (a no-op).
@@ -342,16 +345,18 @@ case $sub in
   subagent-stop)
     jq -er -s --argjson p "$payload" --arg teacher "$TEACHER_TYPE" --arg hv "$hv" '
       .[0] | if .phase=="explore" and $p.agent_type=="Explore" then .explored=true | .phase="plan"
-      elif .phase=="plan" and $p.agent_type=="Plan" then .planned=true | .phase="execute"
       elif .phase=="execute" and $p.agent_type=="logic" then .executed=true | .phase="verify"
       elif .phase=="verify" and $p.agent_type=="Explore" then .phase="grade"
-      elif .phase=="grade" and $p.agent_type==$teacher then
+      elif (.phase=="grade" or .phase=="plan") and $p.agent_type==$teacher then
         # Verdict = last non-blank line (blank = empty or whitespace-only); only one trailing CR stripped; exact match.
         # When that line is not a VERDICT line, the validated transcript token ($hv: PASS, FAIL or empty) is used instead.
         ($p.last_assistant_message | if type=="string" then ([split("\n")[] | select(test("^\\s*$")|not)] | last // "" | sub("\r$";"")) else "" end) as $mv |
         (if $mv=="VERDICT: FAIL" or $mv=="VERDICT: PASS" then $mv else (if $hv=="PASS" or $hv=="FAIL" then "VERDICT: "+$hv else "" end) end) as $v |
+        if .phase=="plan" then
+          # Teacher plan-lock (A1): PASS locks the plan and opens execute. FAIL or no verdict changes nothing (no strike).
+          if $v=="VERDICT: PASS" then .planned=true | .phase="execute" else . end
         # Third consecutive FAIL on this phase quarantines it; PASS clears the strike count.
-        if $v=="VERDICT: FAIL" then .executed=false | .strikes+=1 | .phase=(if .strikes >= '"$QUARANTINE_STRIKES"' then "quarantine" else "execute" end)
+        elif $v=="VERDICT: FAIL" then .executed=false | .strikes+=1 | .phase=(if .strikes >= '"$QUARANTINE_STRIKES"' then "quarantine" else "execute" end)
         elif $v=="VERDICT: PASS" then .phase="done" | .strikes=0
         else . end
       else . end' "$state" >"$tmp" || deny 'transition' ;;
