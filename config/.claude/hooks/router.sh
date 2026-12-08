@@ -299,6 +299,7 @@ tmp=$(mktemp "$state_dir/router.XXXXXX") || deny 'temporary file'
 trap 'rm -f "$tmp"' EXIT
 # Teacher grade stop: verdict fallback from the stop's transcript handback. Only read when the phase is grade and the
 # message itself has no exact verdict line. hv is only ever PASS, FAIL or empty.
+atp=
 hv=
 if [[ $sub == subagent-stop && $(jq -r '.phase' "$state") == grade && $(jq -r '.agent_type // ""' <<<"$payload") == "$TEACHER_TYPE" ]]; then
   if ! jq -e '.last_assistant_message | if type=="string" then ([split("\n")[] | select(test("^\\s*$")|not)] | last // "" | sub("\r$";"")) else "" end | . == "VERDICT: PASS" or . == "VERDICT: FAIL"' <<<"$payload" >/dev/null 2>&1; then
@@ -371,9 +372,16 @@ case $sub in
         else . end
       else . end' "$state" >"$tmp" || deny 'transition' ;;
 esac
-# Grade-phase Teacher stop that left the phase at grade (no VERDICT from the message or the transcript): one stderr note.
-if [[ $sub == subagent-stop && $(jq -r '.phase' "$state") == grade && $(jq -r '.phase' "$tmp") == grade && $(jq -r '.agent_type // ""' <<<"$payload") == "$TEACHER_TYPE" ]]; then
-  echo 'router: grade-phase Teacher stop yielded no VERDICT line; state unchanged' >&2
+# Grade-phase stop that left the phase at grade: one stderr note naming the case (state is never changed by the note).
+if [[ $sub == subagent-stop && $(jq -r '.phase' "$state") == grade && $(jq -r '.phase' "$tmp") == grade ]]; then
+  at=$(jq -r '(.agent_type // "") | tostring | @json' <<<"$payload" 2>/dev/null) || at='"?"'
+  if [[ $(jq -r '.agent_type // ""' <<<"$payload") != "$TEACHER_TYPE" ]]; then
+    echo "router: grade-phase stop ignored, case=agent-type-mismatch: agent_type $at is not exactly \"$TEACHER_TYPE\"; state unchanged" >&2
+  elif [[ -z ${atp-} ]]; then
+    echo 'router: grade-phase Teacher stop yielded no VERDICT line, case=message-no-verdict (last non-blank line is not exactly VERDICT: PASS|FAIL; no usable transcript path); state unchanged' >&2
+  else
+    echo 'router: grade-phase Teacher stop yielded no VERDICT line, case=transcript-fallback-empty (no handback verdict in transcript); state unchanged' >&2
+  fi
 fi
 # Gap C: the stop that moves a session from a non-quarantine phase into quarantine writes the cwd repo's marker
 # before the quarantined state is saved (fail closed: exit 2, state unchanged). A stop on a quarantined state writes nothing.
