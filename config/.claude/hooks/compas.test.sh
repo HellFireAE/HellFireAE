@@ -517,6 +517,21 @@ hook 'main: quarantined label stays denied' 2 pretool "$(mainagent logic opus "$
 hook 'main: other tracks unaffected by one quarantine' 0 pretool "$(mainagent logic haiku "$(P t:a)")"
 hook 'main: done entry restarts through Explore haiku' 0 pretool "$(mainagent Explore haiku "$(P t:d)")"
 ok_entry 'done entry restarted into explore' s1 't:d' '.phase == "explore"'
+# ---- Phase 1 (i38) new cases: main-thread auto-register at explore, Teacher at explore, refused-dispatch next note ----
+cstate s1 "$(jq -nc --argjson a "$(E explore 0)" '{"t:a":$a}')"
+hook 'N1: main new label t:new at explore takes Explore haiku' 0 pretool "$(mainagent Explore haiku "$(P t:new)")"
+ok_entry 'N1: t:new registered at explore' s1 't:new' '.phase == "explore"'
+cstate s1 "$(jq -nc --argjson a "$(E explore 0)" '{"t:a":$a}')"
+hook 'N2: Teacher on t:a at explore with READ-ONLY allowed' 0 pretool "$(mainagent action '' $'TRACK: t:a\nREAD-ONLY review')"
+ok_entry 'N2: t:a unchanged at explore' s1 't:a' '.phase == "explore"'
+cstate s1 "$(jq -nc --argjson a "$(E explore 0)" '{"t:a":$a}')"
+hook 'N3: Teacher on new label t:new at explore with READ-ONLY allowed' 0 pretool "$(mainagent action '' $'TRACK: t:new\nREAD-ONLY review')"
+ok_entry 'N3: t:new registered at explore' s1 't:new' '.phase == "explore"'
+cstate s1 "$(jq -nc --argjson a "$(E explore 0)" '{"t:a":$a}')"
+hook 'N4: Teacher on t:a at explore without READ-ONLY denied' 2 pretool "$(mainagent action '' "$(P t:a)")" 'TRACK: t:a' 'dispatch refused'
+hook 'N4: Teacher on t:a at explore with --write denied' 2 pretool "$(mainagent action '' $'TRACK: t:a\nREAD-ONLY --write')" 'TRACK: t:a' 'dispatch refused'
+cstate s1 "$(jq -nc --argjson e "$(E explore 0)" '{"t:e":$e}')"
+hook 'N5: refused main dispatch names next step' 2 pretool "$(mainagent general-purpose haiku "$(P t:e)")" 'dispatch refused' 'next: '
 gate_seed
 hook 'main: done entry denies a Student' 2 pretool "$(mainagent logic haiku "$(P t:d)")"
 
@@ -877,6 +892,22 @@ hook 'main test known gap: bash heredoc' 0 pretool "$(bp $'bash <<EOF\nmake test
 # Long command: stripping skipped above 4096 bytes (fail-closed), so a test word is denied.
 hook 'main test denied: long command' 2 pretool "$(bp "echo \"$(printf 'a%.0s' {1..5000})\"; make test")" 'main thread may not run tests'
 hook 'child allowed: echo "make test"' 0 pretool "$(cbp 'echo "make test"')"
+# Phase 1 (i38): N2, N3, N5 and N6b were red before the implementation and now guard it. A backtick code span in a heredoc body that names the phase command is data, not a command (N6b); a bare body line is already data (N6a); command position stays denied (N7). N7b, N7c, N7d guard that the guard change keys on quoted-delimiter heredoc bodies only.
+hook 'N6a: child heredoc body line naming a phase command allowed' 0 pretool "$(cbp $'cat <<\'EOT\'\ncompas.sh phase t:a explore\nEOT')"
+hook 'N6b: backtick code span in child heredoc body allowed' 0 pretool "$(cbp $'cat <<\'EOT\'\nUse `compas.sh phase t:a explore` to log it\nEOT')"
+hook 'N7: child phase command at command position denied' 2 pretool "$(cbp 'compas.sh phase t:a explore')" 'compas:'
+hook 'N7b: unquoted heredoc backtick code span naming phase command denied' 2 pretool "$(cbp $'cat <<EOT\nUse `compas.sh phase t:a explore` to log it\nEOT')" 'compas:'
+hook 'N7c: bare backtick command substitution at command position denied' 2 pretool "$(cbp $'echo `compas.sh phase t:a explore`')" 'compas:'
+hook 'N7d: dollar-paren command substitution at command position denied' 2 pretool "$(cbp $'echo $(compas.sh phase t:a explore)')" 'compas:'
+hook 'N7e: newline-separated command-position phase call denied' 2 pretool "$(cbp $'echo ok\ncompas.sh phase t:a explore')" 'compas:'
+hook 'N8a: comment-hidden heredoc opener denied' 2 pretool "$(cbp $'# cat <<\'X\'\ncompas.sh phase t:a explore\nX')" 'compas:'
+hook 'N8b: dq-string-hidden heredoc opener denied' 2 pretool "$(cbp $'echo "<<\'X\'"\ncompas.sh phase t:a explore\nX')" 'compas:'
+hook 'N8c: opener inside unquoted heredoc body denied' 2 pretool "$(cbp $'cat <<EOT\necho <<\'Z\'\nEOT\ncompas.sh phase t:a explore\nZ')" 'compas:'
+hook 'N8d: here-string is no heredoc, phase call denied' 2 pretool "$(cbp $'cat <<< x\ncompas.sh phase t:a explore')" 'compas:'
+hook 'N8e: tab-indented quoted dash heredoc body allowed' 0 pretool "$(cbp $'cat <<-\'EOT\'\n\tcompas.sh phase t:a explore\n\tEOT')"
+hook 'N9a: child newline-separated reset call denied' 2 pretool "$(cbp $'echo ok\ncompas.sh reset')" 'compas:'
+hook 'N9b: child newline-separated learning call denied' 2 pretool "$(cbp $'echo ok\ncompas.sh learning t:a')" 'compas:'
+hook 'N9c: main thread newline-separated reset call denied' 2 pretool "$(bp $'echo ok\ncompas.sh reset')" 'compas:'
 
 # ---- Per-label quarantine marker (spec Requirement 5: Writing, Checking, Reset, Locking) ----
 mk() { mkdir -p "$COMPAS_STATE_DIR/quarantine"; printf '%s' "{\"label\":\"$1\",\"session_id\":\"s1\",\"repo_root\":\"/x\",\"timestamp\":\"2026-12-01T00:00:00Z\"}" >"$COMPAS_STATE_DIR/quarantine/$1.json"; }

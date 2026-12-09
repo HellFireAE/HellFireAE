@@ -26,13 +26,17 @@ command -v jq >/dev/null || deny 'jq missing'
 JQDEFS=$(cat -- "$(dirname -- "$0")/compas-validate.jq" 2>/dev/null) && [[ -n $JQDEFS ]] || deny 'validator file compas-validate.jq missing'
 valid_label() { [[ $1 =~ $LABEL_RE && $1 != . && $1 != .. ]]; }
 # Command-position prefix (router.sh CMDPOS): start of line or after ; & | ( or backtick, then optional wrappers and path.
-CMDPOS='(^|[;&|(`][[:space:]]*)([A-Za-z_][A-Za-z0-9_]*=[^[:space:]]*[[:space:]]+)*((env|exec|npx|bunx|sudo|ddev|bash|sh)[[:space:]]+)*([^[:space:];&|]*/)?'
+NL=$'\n'
+CMDPOS='(^|[;&|(`'"$NL"'][[:space:]]*)([A-Za-z_][A-Za-z0-9_]*=[^[:space:]]*[[:space:]]+)*((env|exec|npx|bunx|sudo|ddev|bash|sh)[[:space:]]+)*([^[:space:];&|]*/)?'
 # Main-thread test runs (best-effort, router.sh TEST_RE).
-TEST_RE="${CMDPOS}((bash|sh|zsh)[[:space:]]+[^[:space:];&|]*\\.test\\.sh|(npm|pnpm|yarn|bun)[[:space:]]+(run[[:space:]]+)?test[^[:space:];&|)\`]*|(pytest|phpunit|jest|vitest|mocha|bats)([[:space:];&|)\`]|\$)|(make|gmake)[[:space:]]+test([[:space:];&|)\`]|\$)|(go|cargo)[[:space:]]+test([[:space:];&|)\`]|\$)|(python3?|php)[[:space:]]+-m[[:space:]]+(pytest|unittest)([[:space:];&|)\`]|\$)|composer[[:space:]]+(run[[:space:]]+)?test([[:space:];&|)\`]|\$))"
+CMDPOS_T='(^|[;&|(`][[:space:]]*)([A-Za-z_][A-Za-z0-9_]*=[^[:space:]]*[[:space:]]+)*((env|exec|npx|bunx|sudo|ddev|bash|sh)[[:space:]]+)*([^[:space:];&|]*/)?'
+TEST_RE="${CMDPOS_T}((bash|sh|zsh)[[:space:]]+[^[:space:];&|]*\\.test\\.sh|(npm|pnpm|yarn|bun)[[:space:]]+(run[[:space:]]+)?test[^[:space:];&|)\`]*|(pytest|phpunit|jest|vitest|mocha|bats)([[:space:];&|)\`]|\$)|(make|gmake)[[:space:]]+test([[:space:];&|)\`]|\$)|(go|cargo)[[:space:]]+test([[:space:];&|)\`]|\$)|(python3?|php)[[:space:]]+-m[[:space:]]+(pytest|unittest)([[:space:];&|)\`]|\$)|composer[[:space:]]+(run[[:space:]]+)?test([[:space:];&|)\`]|\$))"
 # Compas reset is human-only: no Bash call from the main thread or a child may run it.
 RESET_RE="${CMDPOS}(router|compas)\\.sh[[:space:]]+reset([[:space:];&|)\`]|\$)"
 # Plan phase changes are Maintainer-only (main thread); children may not run them.
 PHASE_RE="${CMDPOS}(router|compas)\\.sh[[:space:]]+phase([[:space:];&|)\`]|\$)"
+# Heredoc opener (quoted or not; <<- too). Group 1 is the character before <<, so <<< is no opener. Group 3 is the quote, 4 the delimiter.
+HDO_RE='(^|[^<])<<(-?)[[:space:]]*(\\|'"'"'|")?([A-Za-z_][A-Za-z0-9_]*)'
 # Learning records are a Maintainer action; children may not run them.
 LEARN_RE="${CMDPOS}compas\\.sh[[:space:]]+learning([[:space:];&|)\`]|\$)"
 # Child git push (router.sh push_re).
@@ -136,6 +140,8 @@ known_labels() { known_labels_for "${sid:-}"; }
 # known labels of SID (none when the state is absent or invalid). No dispatch path builds its own message.
 track_deny_for() { deny "TRACK: ${2:-(unresolved)}; $3; known labels: $(known_labels_for "$1")"; }
 track_deny() { track_deny_for "${sid:-}" "$1" "$2"; }
+# dispatch_refuse LABEL REASON NEXT: a main-thread dispatch refusal on one line; NEXT (the unblocking step) is its final clause.
+dispatch_refuse() { deny "TRACK: ${1:-(unresolved)}; $2; known labels: $(known_labels); next: $3"; }
 # payload_deny TEXT REASON: a refusal of the hook payload before its session is resolved (raw NUL, escaped NUL, missing
 # session id). For a pretool Agent or Task call it names TRACK: (unresolved), the reason and the known labels of the session
 # id that TEXT carries (none unless that id is a plain string without NUL and its state is valid). Any other call gets the
@@ -456,6 +462,38 @@ strip_q() {
   done
   printf '%s' "$out$s"
 }
+# strip_quoted_heredocs CMD: CMD without the bodies of heredocs whose delimiter is quoted (the delimiter line included). The
+# opener line stays. Unquoted bodies are kept (backticks run there) but are never parsed for openers. A line with more than
+# one << keeps all its bodies. Any quote, backtick or # outside a body disables later stripping (bad), so it cannot be gamed.
+strip_quoted_heredocs() {
+  local line c d= dash= qb= out= IFS= bad= pre post q ok
+  while IFS= read -r line || [[ -n $line ]]; do
+    if [[ -n $d ]]; then
+      c=$line
+      if [[ -n $dash ]]; then c=${line#"${line%%[!$'\t']*}"}; fi
+      if [[ $c == "$d" ]]; then d=; fi
+      [[ -n $qb ]] || out+=$line$'\n'
+      continue
+    fi
+    out+=$line$'\n'
+    c=${line//<</}
+    if (( ${#line} - ${#c} == 2 )) && [[ $line =~ $HDO_RE ]]; then
+      pre=${line%%"${BASH_REMATCH[0]}"*}
+      post=${line#*"${BASH_REMATCH[0]}"}
+      q=${BASH_REMATCH[3]}; ok=1
+      if [[ -n $q && $q != \\ ]]; then
+        if [[ $post == "$q"* ]]; then post=${post:1}; else ok=0; fi
+      fi
+      if (( ok )) && [[ -z $bad && $post != [[:alnum:]_\'\"\\]* && $pre$post != *[\"\'\`#]* ]]; then
+        d=${BASH_REMATCH[4]}; dash=${BASH_REMATCH[2]}; qb=$q
+      fi
+      [[ $pre$post != *[\"\'\`#]* ]] || bad=1
+    elif [[ $line == *[\"\'\`#]* ]]; then
+      bad=1
+    fi
+  done <<<"$1"
+  printf '%s' "$out"
+}
 # Bash guards (spec Requirement 12). Child: push, remote mutation, reset, phase and learning. Main thread: tests and reset.
 bash_guard() {
   local cmd=$1 who=$2 lc re seg
@@ -467,7 +505,7 @@ bash_guard() {
       [[ $seg =~ $GH_API_RE && $seg =~ $GH_BODY_RE && ! $seg =~ $GH_GET_RE ]] && deny 'subagents may not mutate remotes (gh api with a body flag implies POST; add -X GET for reads)'
     done <<<"$(split_segments "$lc")"
     [[ $cmd =~ $RESET_RE ]] && deny 'subagents may not run compas reset'
-    [[ $cmd =~ $PHASE_RE ]] && deny 'subagents may not change the plan phase'
+    [[ $(strip_quoted_heredocs "$cmd") =~ $PHASE_RE ]] && deny 'subagents may not change the plan phase'
     [[ $cmd =~ $LEARN_RE ]] && deny 'subagents may not record learning'
   else
     [[ $(strip_q "$cmd") =~ $TEST_RE ]] && deny 'main thread may not run tests; dispatch a Student'
@@ -509,7 +547,7 @@ child_dispatch() {
 # main_dispatch: an Agent call from the main thread. The label's entry decides (spec Requirement 3). Marker present and
 # strikes 3+ quarantine the label at this dispatch (marker written first, fail closed). An allowed dispatch closes an open FAIL.
 main_dispatch() {
-  local lab ttype model pr ro dec
+  local lab ttype model pr ro dec known reg ph nx
   [[ $(jq -r '.tool_input | type' <<<"$payload") == object ]] || track_deny '' 'Agent call needs an object tool_input'
   jget ttype 'if (.tool_input.subagent_type | type) == "string" then .tool_input.subagent_type else "" end'
   jget model 'if (.tool_input.model | type) == "string" then .tool_input.model else "" end'
@@ -518,11 +556,25 @@ main_dispatch() {
   [[ -n $lab ]] || track_deny '' 'the first non-blank line of the prompt must be TRACK: <label> (no marker found)'
   [[ $lab != '!invalid' ]] || track_deny '' 'the TRACK marker must be exactly TRACK: <label> with a valid label'
   need_state "$lab"
-  [[ $(jq -r --arg l "$lab" '.tracks | has($l)' "$state") == true ]] || track_deny "$lab" 'unknown label'
+  known=$(jq -r --arg l "$lab" '.tracks | has($l)' "$state")
+  # Auto-register (i38): an unknown label is registered at explore only by a main-thread Explore haiku or a READ-ONLY Teacher
+  # dispatch (no --write, no --background). Any other unknown label is refused here, before any lock or write.
+  reg=false
+  if [[ $known != true ]]; then
+    if [[ $ttype == Explore && $model == haiku ]] || [[ $ttype == "$TEACHER_TYPE" && $pr == *READ-ONLY* && $pr != *--write* && $pr != *--background* ]]; then
+      reg=true
+    else
+      dispatch_refuse "$lab" 'dispatch refused: unknown label' 'dispatch Explore haiku (or the Teacher with READ-ONLY) on this TRACK to register or advance it'
+    fi
+  fi
   # The label lock is taken before the marker check and held to exit (spec Requirement 5, Locking): the check, any marker
   # write and the state save all decide under it.
   label_lock "$lab" || track_deny "$lab" 'label lock not taken; state unchanged'
   [[ ! -e $state_dir/quarantine/$lab.json ]] || track_deny "$lab" 'the label is quarantined (marker exists); a human reset is required'
+  # A fresh explore entry always allows both registering dispatch kinds, so registering before the decision cannot persist a refused label.
+  if [[ $reg == true ]]; then
+    apply --arg l "$lab" '.[0] | .tracks[$l] = {phase: "explore", explored: false, planned: false, executed: false, strikes: 0, recon_pending: false, plan_pending: false, last_fail: null}'
+  fi
   ro=false; [[ $pr == *READ-ONLY* && $pr != *--write* && $pr != *--background* ]] && ro=true
   dec=$(jq -r --arg l "$lab" --arg t "$ttype" --arg m "$model" --arg tk "$TEACHER_TYPE" --argjson ro "$ro" '
     .tracks[$l] as $e
@@ -532,6 +584,7 @@ main_dispatch() {
       elif ($e.phase == "explore" or $e.phase == "verify") and $t == "Explore" and $m == "haiku" then "allow"
       elif $e.phase == "execute" and $t == "logic" and $m == (if $e.strikes == 0 then "haiku" elif $e.strikes == 1 then "sonnet" else "opus" end) then "allow"
       elif ($e.phase == "plan" or $e.phase == "grade") and $t == $tk and $ro then "allow"
+      elif $e.phase == "explore" and $t == $tk and $ro then "allow"
       elif ($e.phase | IN("explore","plan","execute","verify","grade","done")) and $t == "feelings" and $ro then "advise"
       else "deny" end' "$state" 2>/dev/null) || track_deny "$lab" 'bad compas state'
   case $dec in
@@ -549,7 +602,17 @@ main_dispatch() {
       apply --arg l "$lab" '.[0] | .tracks[$l] |= (.phase = "explore" | .explored = false | .planned = false | .executed = false | .strikes = 0 | .recon_pending = false) | if (.tracks[$l].last_fail | type) == "object" then .tracks[$l].last_fail.open = false else . end'
       exit 0 ;;
     *) [[ $ttype != Plan ]] || track_deny "$lab" "$RETIRED_MSG"
-      track_deny "$lab" "dispatch refused: this subagent type and model are not allowed in this entry's phase and strikes state" ;;
+      ph=$(jq -r --arg l "$lab" '.tracks[$l].phase' "$state")
+      case $ph in
+        explore) nx='dispatch Explore haiku (or the Teacher with READ-ONLY) on this TRACK to advance it' ;;
+        plan) nx='dispatch the Teacher with READ-ONLY on this TRACK to write the plan' ;;
+        execute) nx='dispatch a logic Student at the strikes tier (haiku, then sonnet, then opus) on this TRACK' ;;
+        verify) nx='dispatch Explore haiku on this TRACK to verify' ;;
+        grade) nx='dispatch the Teacher with READ-ONLY on this TRACK' ;;
+        done) nx='dispatch Explore haiku on this TRACK to restart it' ;;
+        *) nx='a human reset is required for this quarantined TRACK' ;;
+      esac
+      dispatch_refuse "$lab" "dispatch refused: this subagent type and model are not allowed in this entry's phase and strikes state" "$nx" ;;
   esac
 }
 # do_pretool: PreToolUse gate. Child and main-thread Agent/Task are gated per track; Bash guards apply to both;
