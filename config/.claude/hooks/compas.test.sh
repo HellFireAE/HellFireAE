@@ -645,7 +645,7 @@ ok_entry 'teacher PASS entry' s1 't:g' '.phase == "done" and .strikes == 0 and .
 ok_entry 'teacher PASS leaves the other track' s1 't:a' '.phase == "execute" and .strikes == 1'
 cstate s1 "$(jq -nc --argjson g "$(E grade 1 '{"executed":true}')" --argjson a "$(E execute 1)" '{"t:g":$g,"t:a":$a}')"
 hook 'teacher FAIL: counted strike, back to execute' 0 subagent-stop "$(stp action $'x\nVERDICT: FAIL' "$(LT g)")"
-ok_entry 'teacher FAIL entry' s1 't:g' '.phase == "execute" and .strikes == 2 and .executed == false and .last_fail == {"class":"counted","open":true}'
+ok_entry 'teacher FAIL entry' s1 't:g' '.phase == "execute" and .strikes == 2 and .executed == false and .last_fail.class == "counted" and .last_fail.open == true'
 check 'teacher FAIL writes no marker' test ! -e "$COMPAS_STATE_DIR/quarantine/t:g.json"
 ok_entry 'teacher FAIL leaves the other track' s1 't:a' '.phase == "execute" and .strikes == 1'
 cstate s1 "$(jq -nc --argjson g "$(E grade 2)" --argjson a "$(E execute 1)" '{"t:g":$g,"t:a":$a}')"
@@ -1005,7 +1005,7 @@ PG() { hook "$1" "$2" pretool "$(mainagent logic "$3" "$(P t:g)")" "${@:4}"; }
 reset_dirs
 cstate s1 "$(jq -nc --argjson g "$(E grade 2)" '{"t:g":$g}')"
 FAILG 'counted FAIL: strike, execute, open counted FAIL, no marker'
-ok_entry 'counted FAIL entry' s1 't:g' '.phase == "execute" and .strikes == 3 and .executed == false and .last_fail == {"class":"counted","open":true}'
+ok_entry 'counted FAIL entry' s1 't:g' '.phase == "execute" and .strikes == 3 and .executed == false and .last_fail.class == "counted" and .last_fail.open == true'
 check 'counted FAIL: no marker at the stop' test ! -e "$COMPAS_STATE_DIR/quarantine/t:g.json"
 PG 'third FAIL, dispatch with no learning call: denied' 2 opus 'compas:'
 check 'third FAIL, no learning: marker written at dispatch' test -f "$COMPAS_STATE_DIR/quarantine/t:g.json"
@@ -1704,6 +1704,37 @@ n=$((n+1)); [[ $got == 2 && $(grep -c . "$T/scratch/err") == 1 && $(cat "$T/scra
 shim jq "[[ \$2 == '(.session_id) + \"x\"' ]] && exit 1; exec $REALJQ \"\$@\""
 infra 'trk session id unreadable' "$(mainagent logic haiku "$(P t:a)")" "$UNR" "$R10L"
 unshim
+
+# ---- Findings (i41 slice 1): a FAIL stop stores bounded blocking lines; a quarantine dispatch names them, the reset line and the restart clause ----
+aa=$(printf 'a%.0s' $(seq 2047)); bb=$(printf 'a%.0s' $(seq 3000))
+reset_dirs; mkdir -p "$COMPAS_STATE_DIR"
+cstate s1 "$(jq -nc --argjson g "$(E grade 0)" '{"t:g":$g}')"
+hook 'findings: FAIL stores blocking lines joined' 0 subagent-stop "$(stp action $'Blocker one\r\n\n   \nBlocker two\nVERDICT: FAIL' "$(LT g)")"
+ok_entry 'findings: blank, CR and VERDICT lines dropped' s1 't:g' '.last_fail.findings == "Blocker one Blocker two" and .last_fail.class == "counted"'
+cstate s1 "$(jq -nc --argjson g "$(E grade 0)" '{"t:g":$g}')"
+hook 'findings: long message capped at 2048 bytes' 0 subagent-stop "$(stp action "$bb"$'\nVERDICT: FAIL' "$(LT g)")"
+ok_entry 'findings: capped at 2048 bytes' s1 't:g' '.last_fail.findings | utf8bytelength == 2048'
+cstate s1 "$(jq -nc --argjson g "$(E grade 0)" '{"t:g":$g}')"
+hook 'findings: multibyte char straddling the cut dropped' 0 subagent-stop "$(stp action "$aa"$'é\nVERDICT: FAIL' "$(LT g)")"
+ok_entry 'findings: straddling char dropped, valid UTF-8 prefix kept' s1 't:g' ".last_fail.findings == \"$aa\""
+cstate s1 "$(jq -nc --argjson g "$(E grade 0)" '{"t:g":$g}')"
+{ rec 'TRACK: t:g'; hb $'x\nVERDICT: FAIL'; } >"$TR/F-nul.jsonl"
+hook 'findings: NUL in the message gives empty findings' 0 subagent-stop "$(printf '{"session_id":"s1","cwd":"%s","agent_type":"action","agent_transcript_path":"%s","last_assistant_message":"bad\\u0000 Blocker\\nVERDICT: FAIL"}' "$T/scratch" "$TR/F-nul.jsonl")"
+ok_entry 'findings: NUL gives empty findings' s1 't:g' '.last_fail.findings == ""'
+cstate s1 "$(jq -nc --argjson g "$(E grade 0)" '{"t:g":$g}')"
+hook 'findings: PASS still clears last_fail' 0 subagent-stop "$(stp action $'Blocker one\nVERDICT: PASS' "$(LT g)")"
+ok_entry 'findings: PASS sets last_fail null' s1 't:g' '.last_fail == null and .phase == "done"'
+reset_dirs; mkdir -p "$COMPAS_STATE_DIR"
+cstate s1 "$(jq -nc --argjson k "$(E execute 3 '{"last_fail":{"class":"counted","open":true,"findings":"Blocker one"}}')" '{"t:k":$k}')"
+hook 'findings: quarantine names findings, reset line and restart clause on one line' 2 pretool "$(mainagent logic opus "$(P t:k)")" 'findings: Blocker one' "run from a shell outside Claude: $(realpath -- "$G") reset --session s1 --track t:k; after reset the entry restarts at explore, strikes 0, and the next dispatch is Explore haiku" 'reached 3 strikes: quarantined at this dispatch (human reset required)'
+ok_entry 'findings: quarantined entry' s1 't:k' '.phase == "quarantine"'
+reset_dirs; mkdir -p "$COMPAS_STATE_DIR"
+cstate s1 "$(jq -nc --argjson k "$(E execute 3 '{"last_fail":{"class":"counted","open":true}}')" '{"t:k":$k}')"
+hook 'findings: absent pointer gives the transcript note' 2 pretool "$(mainagent logic opus "$(P t:k)")" 'findings: no findings stored; read the last Teacher grade in the session transcript' 'run from a shell outside Claude:'
+reset_dirs; mkdir -p "$COMPAS_STATE_DIR"
+cstate s1 "$(jq -nc --argjson k "$(E execute 3 '{"last_fail":{"class":"counted","open":true,"findings":5}}')" '{"t:k":$k}')"
+hook 'findings: non-string pointer gives the transcript note' 2 pretool "$(mainagent logic opus "$(P t:k)")" 'findings: no findings stored; read the last Teacher grade in the session transcript'
+reset_dirs; mkdir -p "$COMPAS_STATE_DIR"
 
 echo "cases=$n fail=$f"
 [[ $f -eq 0 ]]
