@@ -250,6 +250,10 @@ assert '.plan_phase == "cli-6"'
 chk 0 pretool "$(bashpayload 'bash config/.claude/hooks/router.sh phase --session s1 phase-2')"
 for cmd in 'bash config/.claude/hooks/router.sh reset --session s1' 'CLAUDE_SESSION_ID=s1 router.sh reset'; do chk 2 pretool "$(bashpayload "$cmd")"; done
 for cmd in 'router.sh phase --session s1 p2' 'router.sh reset --session s1'; do chk 2 pretool "$(childbash "$cmd")"; done
+# Issue 17 (guard_unq OR on router reset and phase lines): quoted script names are denied; quoted prose is allowed.
+for cmd in "'router.sh' reset --session s1" '"router.sh" reset --session s1' "ro''uter.sh reset --session s1" 'rou\ter.sh reset --session s1'; do chk 2 pretool "$(bashpayload "$cmd")"; done
+for cmd in "'router.sh' phase --session s1 p2" '"router.sh" reset --session s1' "ro''uter.sh phase --session s1 p2"; do chk 2 pretool "$(childbash "$cmd")"; done
+chk 0 pretool "$(childbash "echo 'router.sh phase p2'")"
 setstate '.plan_phase="c" | .phase="explore"'
 
 setstate '.phase="explore" | .explored=false'

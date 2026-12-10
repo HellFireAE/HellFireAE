@@ -908,6 +908,25 @@ hook 'N8e: tab-indented quoted dash heredoc body allowed' 0 pretool "$(cbp $'cat
 hook 'N9a: child newline-separated reset call denied' 2 pretool "$(cbp $'echo ok\ncompas.sh reset')" 'compas:'
 hook 'N9b: child newline-separated learning call denied' 2 pretool "$(cbp $'echo ok\ncompas.sh learning t:a')" 'compas:'
 hook 'N9c: main thread newline-separated reset call denied' 2 pretool "$(bp $'echo ok\ncompas.sh reset')" 'compas:'
+# Issue 17 (guard_unq): quoted, backslash-split and escaped-space script names reach the reset, phase and learning guards.
+# fm forms: VERB is replaced by the verb and args. Positives: reset on main and child, phase and learning on child only.
+fm=("'/x/compas.sh' VERB" '"/x/compas.sh" VERB' 'c\ompas.sh VERB' "comp''as.sh VERB" "\$'/x/compas.sh' VERB" "\$'compas.sh' VERB" '$"compas.sh" VERB' $'comp\\\nas.sh VERB' "sp\\ ace/'compas.sh' VERB" "'compas.sh' VERB --session s1" "echo ok; 'compas.sh' VERB")
+for fx in "${fm[@]}"; do cmd=${fx//VERB/reset}; hook "issue17 reset main denied: $cmd" 2 pretool "$(bp "$cmd")" 'compas:'; hook "issue17 reset child denied: $cmd" 2 pretool "$(cbp "$cmd")" 'compas:'; done
+for fx in "${fm[@]}"; do cmd=${fx//VERB/phase t:p2}; hook "issue17 phase child denied: $cmd" 2 pretool "$(cbp "$cmd")" 'compas:'; done
+for fx in "${fm[@]}"; do cmd=${fx//VERB/learning t:p1}; hook "issue17 learning child denied: $cmd" 2 pretool "$(cbp "$cmd")" 'compas:'; done
+# Continuation and body-hiding: any backslash-newline disables heredoc stripping for phase (fail-closed).
+hook 'issue17 continuation: quoted heredoc opener ending in backslash-newline, phase on next line denied (child)' 2 pretool "$(cbp $'cat <<\'EOT\' \\\n; \'compas.sh\' phase t:p2\nEOT')" 'compas:'
+hook 'issue17 body-hiding: quoted heredoc body line ending in backslash, phase line denied (child)' 2 pretool "$(cbp $'cat <<\'EOT\'\nnote \\\ncompas.sh phase t:p2\nEOT')" 'compas:'
+# Negatives: quoted prose and non-command-position uses stay allowed on main and child.
+for cmd in "echo 'compas.sh reset'" 'echo "compas.sh reset"' "grep -rn 'compas.sh reset' docs" "'/x/compas.sh' resetx" "'/x/compas.sh' status" "git commit -m 'docs: run compas.sh reset later'" "gh issue comment 1 --body 'ran compas.sh reset'" 'echo $HOME compas.sh reset' "echo \\; 'compas.sh' reset"; do hook "issue17 allowed main: $cmd" 0 pretool "$(bp "$cmd")"; hook "issue17 allowed child: $cmd" 0 pretool "$(cbp "$cmd")"; done
+for cmd in "printf '%s\\n' 'compas.sh phase t:p2'" "echo 'compas.sh learning t:p1'"; do hook "issue17 allowed child: $cmd" 0 pretool "$(cbp "$cmd")"; done
+for cmd in "'/x/compas.sh' phase t:p2" "'/x/compas.sh' learning t:p1"; do hook "issue17 allowed main (no phase or learning guard): $cmd" 0 pretool "$(bp "$cmd")"; done
+# Raw-only regression: escaped space before a plain name is still denied on both sides.
+hook 'issue17 raw escaped-space reset denied main' 2 pretool "$(bp "sp\\ ace/compas.sh reset")" 'compas:'
+hook 'issue17 raw escaped-space reset denied child' 2 pretool "$(cbp "sp\\ ace/compas.sh reset")" 'compas:'
+# f-pins: accepted over-blocks, fail-closed on the human-only reset control. Do not relax without a plan change.
+for cmd in "echo \"a;\" 'compas.sh reset'; git commit -m \"docs; 'compas.sh' reset\"; echo 'a;' compas.sh reset" $'echo "notes\n\'compas.sh\' reset"'; do hook "issue17 f-pin main denied: $cmd" 2 pretool "$(bp "$cmd")" 'compas:'; hook "issue17 f-pin child denied: $cmd" 2 pretool "$(cbp "$cmd")" 'compas:'; done
+hook 'issue17 f3 pin: unrelated continuation plus quoted heredoc body with phase command denied (child)' 2 pretool "$(cbp $'echo a \\\nb\ncat <<\'EOT\'\ncompas.sh phase t:p2\nEOT')" 'compas:'
 
 # ---- Per-label quarantine marker (spec Requirement 5: Writing, Checking, Reset, Locking) ----
 mk() { mkdir -p "$COMPAS_STATE_DIR/quarantine"; printf '%s' "{\"label\":\"$1\",\"session_id\":\"s1\",\"repo_root\":\"/x\",\"timestamp\":\"2026-12-01T00:00:00Z\"}" >"$COMPAS_STATE_DIR/quarantine/$1.json"; }

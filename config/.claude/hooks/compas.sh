@@ -496,9 +496,12 @@ strip_quoted_heredocs() {
   done <<<"$1"
   printf '%s' "$out"
 }
+# guard_unq STRING: approximates the unquoted shell word (issue 17) so quoted or backslash-split script names reach the
+# reset, phase and learning regexes. Backslash-newline is removed, an escaped separator becomes _, then $ ' " and backslashes go.
+guard_unq() { local s=$1; s=${s//$'\\\n'/}; s=${s//\\[[:space:];&|()\`]/_}; s=${s//[\$\\\'\"]/}; printf '%s' "$s"; }
 # Bash guards (spec Requirement 12). Child: push, remote mutation, reset, phase and learning. Main thread: tests and reset.
 bash_guard() {
-  local cmd=$1 who=$2 lc re seg
+  local cmd=$1 who=$2 lc re seg ps
   if [[ $who == child ]]; then
     [[ $cmd =~ $PUSH_RE ]] && deny 'subagents may not git push; the main thread pushes'
     lc=${cmd,,}
@@ -506,12 +509,14 @@ bash_guard() {
     while IFS= read -r seg; do
       [[ $seg =~ $GH_API_RE && $seg =~ $GH_BODY_RE && ! $seg =~ $GH_GET_RE ]] && deny 'subagents may not mutate remotes (gh api with a body flag implies POST; add -X GET for reads)'
     done <<<"$(split_segments "$lc")"
-    [[ $cmd =~ $RESET_RE ]] && deny 'subagents may not run compas reset'
-    [[ $(strip_quoted_heredocs "$cmd") =~ $PHASE_RE ]] && deny 'subagents may not change the plan phase'
-    [[ $cmd =~ $LEARN_RE ]] && deny 'subagents may not record learning'
+    [[ $cmd =~ $RESET_RE || $(guard_unq "$cmd") =~ $RESET_RE ]] && deny 'subagents may not run compas reset'
+    # A continuation anywhere disables heredoc stripping for phase (fail-closed).
+    ps=$cmd; [[ $cmd == *"\\"$'\n'* ]] || ps=$(strip_quoted_heredocs "$cmd")
+    [[ $ps =~ $PHASE_RE || $(guard_unq "$ps") =~ $PHASE_RE ]] && deny 'subagents may not change the plan phase'
+    [[ $cmd =~ $LEARN_RE || $(guard_unq "$cmd") =~ $LEARN_RE ]] && deny 'subagents may not record learning'
   else
     [[ $(strip_q "$cmd") =~ $TEST_RE ]] && deny 'main thread may not run tests; dispatch a Student'
-    [[ $cmd =~ $RESET_RE ]] && deny 'compas reset is human-only; run it from a shell outside Claude'
+    [[ $cmd =~ $RESET_RE || $(guard_unq "$cmd") =~ $RESET_RE ]] && deny 'compas reset is human-only; run it from a shell outside Claude'
   fi
   return 0
 }

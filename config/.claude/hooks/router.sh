@@ -159,6 +159,8 @@ child_agent_gate() {
   ((want <= rank)) || deny 'subagent model is above the session grade (strikes 0 = haiku, 1 = sonnet, 2+ = opus)'
   return 0
 }
+# guard_unq STRING (issue 17, same as compas.sh): approximates the unquoted shell word for the reset and phase regexes.
+guard_unq() { local s=$1; s=${s//$'\\\n'/}; s=${s//\\[[:space:];&|()\`]/_}; s=${s//[\$\\\'\"]/}; printf '%s' "$s"; }
 if [[ $sub == pretool ]]; then
   if [[ $who == child ]]; then
     ctool=$(jq -r 'if (.tool_name|type)=="string" then .tool_name else "" end' <<<"$payload")
@@ -174,8 +176,8 @@ if [[ $sub == pretool ]]; then
     while IFS= read -r seg; do
       [[ $seg =~ $GH_API_RE && $seg =~ $GH_BODY_RE && ! $seg =~ $GH_GET_RE ]] && deny 'subagents may not mutate remotes (gh api with a body flag implies POST; add -X GET for reads)'
     done <<<"$(split_segments "$lc")"
-    [[ $cmd =~ $RESET_RE ]] && deny 'subagents may not run router reset'
-    [[ $cmd =~ $PHASE_RE ]] && deny 'subagents may not change the plan phase'
+    [[ $cmd =~ $RESET_RE || $(guard_unq "$cmd") =~ $RESET_RE ]] && deny 'subagents may not run router reset'
+    [[ $cmd =~ $PHASE_RE || $(guard_unq "$cmd") =~ $PHASE_RE ]] && deny 'subagents may not change the plan phase'
     exit 0
   fi
   tool=$(jq -r 'if (.tool_name|type)=="string" then .tool_name else "" end' <<<"$payload")
@@ -183,7 +185,7 @@ if [[ $sub == pretool ]]; then
     # Main-thread Bash is allowed (git, conductor, reads) except test runs and router reset (best-effort).
     cmd=$(jq -r 'if (.tool_input.command|type)=="string" then .tool_input.command else "" end' <<<"$payload" 2>/dev/null) || cmd=""
     [[ $(strip_q "$cmd") =~ $TEST_RE ]] && deny 'main thread may not run tests; dispatch a Student'
-    [[ $cmd =~ $RESET_RE ]] && deny 'router reset is human-only; run it from a shell outside Claude'
+    [[ $cmd =~ $RESET_RE || $(guard_unq "$cmd") =~ $RESET_RE ]] && deny 'router reset is human-only; run it from a shell outside Claude'
     exit 0
   fi
   case $tool in Agent|Task|Write|Edit|MultiEdit|NotebookEdit) ;; *) exit 0 ;; esac
