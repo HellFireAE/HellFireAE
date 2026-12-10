@@ -547,7 +547,7 @@ child_dispatch() {
 # main_dispatch: an Agent call from the main thread. The label's entry decides (spec Requirement 3). Marker present and
 # strikes 3+ quarantine the label at this dispatch (marker written first, fail closed). An allowed dispatch closes an open FAIL.
 main_dispatch() {
-  local lab ttype model pr ro dec known reg ph nx
+  local lab ttype model pr ro dec known reg ph nx fnd fmsg self
   [[ $(jq -r '.tool_input | type' <<<"$payload") == object ]] || track_deny '' 'Agent call needs an object tool_input'
   jget ttype 'if (.tool_input.subagent_type | type) == "string" then .tool_input.subagent_type else "" end'
   jget model 'if (.tool_input.model | type) == "string" then .tool_input.model else "" end'
@@ -589,9 +589,12 @@ main_dispatch() {
       else "deny" end' "$state" 2>/dev/null) || track_deny "$lab" 'bad compas state'
   case $dec in
     quarantine)
+      fnd=$(jq -r --arg l "$lab" '.tracks[$l].last_fail.findings | if type == "string" then gsub("[\\r\\n]"; " ") else "" end' "$state" 2>/dev/null) || fnd=
+      if [[ -n $fnd ]]; then fmsg="findings: $fnd"; else fmsg='findings: no findings stored; read the last Teacher grade in the session transcript'; fi
+      self=$(realpath -- "$0" 2>/dev/null) || self=$0
       write_marker "$lab" || track_deny "$lab" 'quarantine marker not written; state unchanged'
       apply --arg l "$lab" '.[0] | .tracks[$l].phase = "quarantine" | if (.tracks[$l].last_fail | type) == "object" then .tracks[$l].last_fail.open = false else . end'
-      track_deny "$lab" "reached $QUARANTINE_STRIKES strikes: quarantined at this dispatch (human reset required)" ;;
+      track_deny "$lab" "reached $QUARANTINE_STRIKES strikes: quarantined at this dispatch (human reset required); $fmsg; run from a shell outside Claude: $(printf '%q' "$self") reset --session $(printf '%q' "$sid") --track $(printf '%q' "$lab"); after reset the entry restarts at explore, strikes 0, and the next dispatch is Explore haiku" ;;
     allow)
       apply --arg l "$lab" '.[0] | if (.tracks[$l].last_fail | type) == "object" then .tracks[$l].last_fail.open = false else . end'
       exit 0 ;;
@@ -658,7 +661,7 @@ do_pretool() {
 # do_stop: SubagentStop. The transcript label of the stop names the entry it moves (spec Requirement 6). An unresolved or
 # unknown label changes nothing. Teacher verdicts: last message line, else the validated transcript handback.
 do_stop() {
-  local agent tp L ph msgv hv v= before after
+  local agent tp L ph msgv hv v= before after fnd=
   open_session
   jget agent 'if (.agent_type | type) == "string" then .agent_type else "" end'
   tp=$(payload_str agent_transcript_path)
@@ -687,11 +690,19 @@ do_stop() {
        elif $e.phase == "execute" and $at == "logic" then $e + {executed: true, phase: "verify", recon_pending: false}
        elif $e.phase == "verify" and $at == "Explore" then $e + {phase: "grade", recon_pending: false}
        elif $e.phase == "grade" and $at == $tk and $v == "VERDICT: PASS" then $e + {phase: "done", strikes: 0, last_fail: null}
-       elif $e.phase == "grade" and $at == $tk and $v == "VERDICT: FAIL" then $e + {phase: "execute", executed: false, strikes: ($e.strikes + 1), last_fail: {class: "counted", open: true}}
+       elif $e.phase == "grade" and $at == $tk and $v == "VERDICT: FAIL" then $e + {phase: "execute", executed: false, strikes: ($e.strikes + 1), last_fail: {class: "counted", open: true, findings: $f}}
        else $e end) as $n
     | $s | .tracks[$l] = $n'
+  # Findings (FAIL only): the non-blank lines of the bounded (2 KiB) message minus its VERDICT line, joined to one line; a
+  # message with a NUL is not a source, and no message gives "". Control characters are stripped (a tab becomes a space, the
+  # rest are dropped), so the stored and printed findings carry none. The verdict rule above is unchanged.
+  if [[ $v == "VERDICT: FAIL" ]]; then
+    fnd=$(jq -j '(.last_assistant_message | if type == "string" and (contains("\u0000") | not) then . else "" end)' <<<"$payload" 2>/dev/null \
+      | head -c 2048 | iconv -c -f UTF-8 -t UTF-8 2>/dev/null \
+      | jq -Rrs '[split("\n")[] | gsub("\t"; " ") | gsub("[\\x00-\\x1f\\x7f]"; "") | select(test("\\S") and (test("^\\s*VERDICT: (PASS|FAIL)\\s*$") | not))] | join(" ")' 2>/dev/null) || fnd=
+  fi
   before=$(jq -c --arg l "$L" '.tracks[$l]' "$state")
-  after=$(jq -c -s --arg l "$L" --arg at "$agent" --arg v "$v" --arg tk "$TEACHER_TYPE" "$STOP_F | .tracks[\$l]" "$state") \
+  after=$(jq -c -s --arg l "$L" --arg at "$agent" --arg v "$v" --arg tk "$TEACHER_TYPE" --arg f "$fnd" "$STOP_F | .tracks[\$l]" "$state") \
     || deny 'state transition'
   if [[ $before == "$after" ]]; then
     if [[ $agent == "$TEACHER_TYPE" && $ph == grade && -z $v ]]; then
@@ -701,7 +712,7 @@ do_stop() {
     fi
     exit 0
   fi
-  apply --arg l "$L" --arg at "$agent" --arg v "$v" --arg tk "$TEACHER_TYPE" "$STOP_F"
+  apply --arg l "$L" --arg at "$agent" --arg v "$v" --arg tk "$TEACHER_TYPE" --arg f "$fnd" "$STOP_F"
   exit 0
 }
 # stale_unquarantined FILE: true when FILE is older than 30 days and has no quarantined entry (top level or per track).
