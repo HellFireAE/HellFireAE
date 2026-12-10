@@ -1734,6 +1734,19 @@ hook 'findings: absent pointer gives the transcript note' 2 pretool "$(mainagent
 reset_dirs; mkdir -p "$COMPAS_STATE_DIR"
 cstate s1 "$(jq -nc --argjson k "$(E execute 3 '{"last_fail":{"class":"counted","open":true,"findings":5}}')" '{"t:k":$k}')"
 hook 'findings: non-string pointer gives the transcript note' 2 pretool "$(mainagent logic opus "$(P t:k)")" 'findings: no findings stored; read the last Teacher grade in the session transcript'
+# Quoted reset line (i41 crosscheck): a copy under a directory with a space prints the reset command shell-quoted, and it still names TRACK.
+SPD="$T/sp ace"; mkdir -p "$SPD"; cp "$G" "$SPD/compas.sh"; cp "$(dirname "$G")/compas-validate.jq" "$SPD/"
+reset_dirs; mkdir -p "$COMPAS_STATE_DIR"
+cstate s1 "$(jq -nc --argjson k "$(E execute 3 '{"last_fail":{"class":"counted","open":true,"findings":"Blocker one"}}')" '{"t:k":$k}')"
+printf '%s' "$(mainagent logic opus "$(P t:k)")" | bash "$SPD/compas.sh" pretool >"$T/scratch/out" 2>"$T/scratch/err"; got=$?
+n=$((n+1)); [[ $got == 2 && $(grep -c . "$T/scratch/err") == 1 ]] || fail "quoted reset: rc=$got: $(cat "$T/scratch/err")"
+n=$((n+1)); grep -qF -- "run from a shell outside Claude: $(printf '%q' "$SPD/compas.sh") reset --session s1 --track t:k; after reset" "$T/scratch/err" || fail "quoted reset line lacks the shell-quoted path: $(cat "$T/scratch/err")"
+n=$((n+1)); grep -qF -- '/sp\ ace/compas.sh' "$T/scratch/err" || fail "quoted reset line lacks the escaped space: $(cat "$T/scratch/err")"
+# Control characters (i41 crosscheck): ESC, other C0 bytes and DEL are not stored; tab becomes a space.
+reset_dirs; mkdir -p "$COMPAS_STATE_DIR"
+cstate s1 "$(jq -nc --argjson g "$(E grade 0)" '{"t:g":$g}')"
+hook 'findings: control characters stripped' 0 subagent-stop "$(stp action $'\e[31mBlocker\x01\x7f one\tTwo\x1b[0m\nVERDICT: FAIL' "$(LT g)")"
+ok_entry 'findings: no control characters stored' s1 't:g' '.last_fail.findings == "[31mBlocker one Two[0m"'
 reset_dirs; mkdir -p "$COMPAS_STATE_DIR"
 
 echo "cases=$n fail=$f"

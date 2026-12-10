@@ -594,7 +594,7 @@ main_dispatch() {
       self=$(realpath -- "$0" 2>/dev/null) || self=$0
       write_marker "$lab" || track_deny "$lab" 'quarantine marker not written; state unchanged'
       apply --arg l "$lab" '.[0] | .tracks[$l].phase = "quarantine" | if (.tracks[$l].last_fail | type) == "object" then .tracks[$l].last_fail.open = false else . end'
-      track_deny "$lab" "reached $QUARANTINE_STRIKES strikes: quarantined at this dispatch (human reset required); $fmsg; run from a shell outside Claude: $self reset --session $sid --track $lab; after reset the entry restarts at explore, strikes 0, and the next dispatch is Explore haiku" ;;
+      track_deny "$lab" "reached $QUARANTINE_STRIKES strikes: quarantined at this dispatch (human reset required); $fmsg; run from a shell outside Claude: $(printf '%q' "$self") reset --session $(printf '%q' "$sid") --track $(printf '%q' "$lab"); after reset the entry restarts at explore, strikes 0, and the next dispatch is Explore haiku" ;;
     allow)
       apply --arg l "$lab" '.[0] | if (.tracks[$l].last_fail | type) == "object" then .tracks[$l].last_fail.open = false else . end'
       exit 0 ;;
@@ -694,11 +694,12 @@ do_stop() {
        else $e end) as $n
     | $s | .tracks[$l] = $n'
   # Findings (FAIL only): the non-blank lines of the bounded (2 KiB) message minus its VERDICT line, joined to one line; a
-  # message with a NUL is not a source, and no message gives "". The verdict rule above is unchanged.
+  # message with a NUL is not a source, and no message gives "". Control characters are stripped (a tab becomes a space, the
+  # rest are dropped), so the stored and printed findings carry none. The verdict rule above is unchanged.
   if [[ $v == "VERDICT: FAIL" ]]; then
     fnd=$(jq -j '(.last_assistant_message | if type == "string" and (contains("\u0000") | not) then . else "" end)' <<<"$payload" 2>/dev/null \
       | head -c 2048 | iconv -c -f UTF-8 -t UTF-8 2>/dev/null \
-      | jq -Rrs '[split("\n")[] | gsub("\r"; "") | select(test("\\S") and (test("^\\s*VERDICT: (PASS|FAIL)\\s*$") | not))] | join(" ")' 2>/dev/null) || fnd=
+      | jq -Rrs '[split("\n")[] | gsub("\t"; " ") | gsub("[\\x00-\\x1f\\x7f]"; "") | select(test("\\S") and (test("^\\s*VERDICT: (PASS|FAIL)\\s*$") | not))] | join(" ")' 2>/dev/null) || fnd=
   fi
   before=$(jq -c --arg l "$L" '.tracks[$l]' "$state")
   after=$(jq -c -s --arg l "$L" --arg at "$agent" --arg v "$v" --arg tk "$TEACHER_TYPE" --arg f "$fnd" "$STOP_F | .tracks[\$l]" "$state") \
