@@ -26,8 +26,10 @@ command -v jq >/dev/null || deny 'jq missing'
 JQDEFS=$(cat -- "$(dirname -- "$0")/compas-validate.jq" 2>/dev/null) && [[ -n $JQDEFS ]] || deny 'validator file compas-validate.jq missing'
 valid_label() { [[ $1 =~ $LABEL_RE && $1 != . && $1 != .. ]]; }
 # Command-position prefix (router.sh CMDPOS): start of line or after ; & | ( or backtick, then optional wrappers and path.
+# The path part also takes backslash escapes (\\. is one escaped character), so a shell-quoted directory such as sp\ ace/
+# still counts as the command path; the path part stops at unescaped space, ; & and |.
 NL=$'\n'
-CMDPOS='(^|[;&|(`'"$NL"'][[:space:]]*)([A-Za-z_][A-Za-z0-9_]*=[^[:space:]]*[[:space:]]+)*((env|exec|npx|bunx|sudo|ddev|bash|sh)[[:space:]]+)*([^[:space:];&|]*/)?'
+CMDPOS='(^|[;&|(`'"$NL"'][[:space:]]*)([A-Za-z_][A-Za-z0-9_]*=[^[:space:]]*[[:space:]]+)*((env|exec|npx|bunx|sudo|ddev|bash|sh)[[:space:]]+)*(([^[:space:];&|\\]|\\.)*/)?'
 # Main-thread test runs (best-effort, router.sh TEST_RE).
 CMDPOS_T='(^|[;&|(`][[:space:]]*)([A-Za-z_][A-Za-z0-9_]*=[^[:space:]]*[[:space:]]+)*((env|exec|npx|bunx|sudo|ddev|bash|sh)[[:space:]]+)*([^[:space:];&|]*/)?'
 TEST_RE="${CMDPOS_T}((bash|sh|zsh)[[:space:]]+[^[:space:];&|]*\\.test\\.sh|(npm|pnpm|yarn|bun)[[:space:]]+(run[[:space:]]+)?test[^[:space:];&|)\`]*|(pytest|phpunit|jest|vitest|mocha|bats)([[:space:];&|)\`]|\$)|(make|gmake)[[:space:]]+test([[:space:];&|)\`]|\$)|(go|cargo)[[:space:]]+test([[:space:];&|)\`]|\$)|(python3?|php)[[:space:]]+-m[[:space:]]+(pytest|unittest)([[:space:];&|)\`]|\$)|composer[[:space:]]+(run[[:space:]]+)?test([[:space:];&|)\`]|\$))"
@@ -547,7 +549,7 @@ child_dispatch() {
 # main_dispatch: an Agent call from the main thread. The label's entry decides (spec Requirement 3). Marker present and
 # strikes 3+ quarantine the label at this dispatch (marker written first, fail closed). An allowed dispatch closes an open FAIL.
 main_dispatch() {
-  local lab ttype model pr ro dec known reg ph nx fnd fmsg self
+  local lab ttype model pr ro dec known reg ph nx fnd fmsg self rs
   [[ $(jq -r '.tool_input | type' <<<"$payload") == object ]] || track_deny '' 'Agent call needs an object tool_input'
   jget ttype 'if (.tool_input.subagent_type | type) == "string" then .tool_input.subagent_type else "" end'
   jget model 'if (.tool_input.model | type) == "string" then .tool_input.model else "" end'
@@ -592,9 +594,11 @@ main_dispatch() {
       fnd=$(jq -r --arg l "$lab" '.tracks[$l].last_fail.findings | if type == "string" then gsub("[\\r\\n]"; " ") else "" end' "$state" 2>/dev/null) || fnd=
       if [[ -n $fnd ]]; then fmsg="findings: $fnd"; else fmsg='findings: no findings stored; read the last Teacher grade in the session transcript'; fi
       self=$(realpath -- "$0" 2>/dev/null) || self=$0
+      # A path that %q writes with $'...' (control characters) is not a path the guard can match: print a placeholder.
+      rs=$(printf '%q' "$self"); case $rs in *"\$'"*) rs=/PATH/TO/compas.sh ;; esac
       write_marker "$lab" || track_deny "$lab" 'quarantine marker not written; state unchanged'
       apply --arg l "$lab" '.[0] | .tracks[$l].phase = "quarantine" | if (.tracks[$l].last_fail | type) == "object" then .tracks[$l].last_fail.open = false else . end'
-      track_deny "$lab" "reached $QUARANTINE_STRIKES strikes: quarantined at this dispatch (human reset required); $fmsg; run from a shell outside Claude: $(printf '%q' "$self") reset --session $(printf '%q' "$sid") --track $(printf '%q' "$lab"); after reset the entry restarts at explore, strikes 0, and the next dispatch is Explore haiku" ;;
+      track_deny "$lab" "reached $QUARANTINE_STRIKES strikes: quarantined at this dispatch (human reset required); $fmsg; run from a shell outside Claude: $rs reset --session $(printf '%q' "$sid") --track $(printf '%q' "$lab"); after reset the entry restarts at explore, strikes 0, and the next dispatch is Explore haiku" ;;
     allow)
       apply --arg l "$lab" '.[0] | if (.tracks[$l].last_fail | type) == "object" then .tracks[$l].last_fail.open = false else . end'
       exit 0 ;;
@@ -695,11 +699,12 @@ do_stop() {
     | $s | .tracks[$l] = $n'
   # Findings (FAIL only): the non-blank lines of the bounded (2 KiB) message minus its VERDICT line, joined to one line; a
   # message with a NUL is not a source, and no message gives "". Control characters are stripped (a tab becomes a space, the
-  # rest are dropped), so the stored and printed findings carry none. The verdict rule above is unchanged.
+  # rest are dropped), and so are C1 controls (U+0080-U+009F) and U+2028/U+2029 line and paragraph separators, so the stored
+  # and printed findings carry none. The verdict rule above is unchanged.
   if [[ $v == "VERDICT: FAIL" ]]; then
     fnd=$(jq -j '(.last_assistant_message | if type == "string" and (contains("\u0000") | not) then . else "" end)' <<<"$payload" 2>/dev/null \
       | head -c 2048 | iconv -c -f UTF-8 -t UTF-8 2>/dev/null \
-      | jq -Rrs '[split("\n")[] | gsub("\t"; " ") | gsub("[\\x00-\\x1f\\x7f]"; "") | select(test("\\S") and (test("^\\s*VERDICT: (PASS|FAIL)\\s*$") | not))] | join(" ")' 2>/dev/null) || fnd=
+      | jq -Rrs '[split("\n")[] | gsub("\t"; " ") | gsub("[\\x00-\\x1f\\x7f\\x{80}-\\x{9f}\\x{2028}\\x{2029}]"; "") | select(test("\\S") and (test("^\\s*VERDICT: (PASS|FAIL)\\s*$") | not))] | join(" ")' 2>/dev/null) || fnd=
   fi
   before=$(jq -c --arg l "$L" '.tracks[$l]' "$state")
   after=$(jq -c -s --arg l "$L" --arg at "$agent" --arg v "$v" --arg tk "$TEACHER_TYPE" --arg f "$fnd" "$STOP_F | .tracks[\$l]" "$state") \

@@ -1742,6 +1742,40 @@ printf '%s' "$(mainagent logic opus "$(P t:k)")" | bash "$SPD/compas.sh" pretool
 n=$((n+1)); [[ $got == 2 && $(grep -c . "$T/scratch/err") == 1 ]] || fail "quoted reset: rc=$got: $(cat "$T/scratch/err")"
 n=$((n+1)); grep -qF -- "run from a shell outside Claude: $(printf '%q' "$SPD/compas.sh") reset --session s1 --track t:k; after reset" "$T/scratch/err" || fail "quoted reset line lacks the shell-quoted path: $(cat "$T/scratch/err")"
 n=$((n+1)); grep -qF -- '/sp\ ace/compas.sh' "$T/scratch/err" || fail "quoted reset line lacks the escaped space: $(cat "$T/scratch/err")"
+# Quarantine reset line (i41 codex): the command the message hands the agent is refused, in every form it can print.
+# A: the printed command (from the copy under a space) is the one the guard refuses for a child and for the main thread.
+reset_dirs; mkdir -p "$COMPAS_STATE_DIR"
+cstate s1 "$(jq -nc --argjson k "$(E execute 3 '{"last_fail":{"class":"counted","open":true,"findings":"Blocker one"}}')" '{"t:k":$k}')"
+printf '%s' "$(mainagent logic opus "$(P t:k)")" | bash "$SPD/compas.sh" pretool >"$T/scratch/out" 2>"$T/scratch/err"; got=$?
+n=$((n+1)); [[ $got == 2 ]] || fail "quarantine (space path) rc=$got: $(cat "$T/scratch/err")"
+qcmd=$(cat "$T/scratch/err"); qcmd=${qcmd#*run from a shell outside Claude: }; qcmd=${qcmd%%; after reset*}
+n=$((n+1)); [[ $qcmd == *'/sp\ ace/compas.sh reset --session s1 --track t:k' ]] || fail "printed reset line not extracted: [$qcmd]"
+hook 'quarantine reset line: child refused' 2 pretool "$(cbp "$qcmd")" 'subagents may not run compas reset'
+hook 'quarantine reset line: main thread refused' 2 pretool "$(bp "$qcmd")" 'compas reset is human-only'
+# B: a quoted path to the script still matches the phase and learning guards for a child.
+P=$(printf '%q' "$SPD/compas.sh")
+hook 'child: quoted-path phase denied' 2 pretool "$(cbp "$P phase t:a explore")" 'subagents may not change the plan phase'
+hook 'child: quoted-path learning denied' 2 pretool "$(cbp "$P learning t:a")" 'subagents may not record learning'
+# C: plain use of a quoted directory is not over-blocked.
+hook 'child: ls of a quoted directory allowed' 0 pretool "$(cbp "ls $(printf '%q' "$SPD")/")"
+# D: a reset through a plain path is refused for a child.
+hook 'child: /x path reset denied' 2 pretool "$(cbp '/x/compas.sh reset --session s1')" 'compas:'
+# E: a script under a directory whose name has a tab: %q prints $'...', so the message prints the placeholder instead.
+D2="$T/a$(printf '\t')b"; mkdir -p "$D2"; cp "$G" "$D2/compas.sh"; cp "$(dirname "$G")/compas-validate.jq" "$D2/"
+reset_dirs; mkdir -p "$COMPAS_STATE_DIR"
+cstate s1 "$(jq -nc --argjson k "$(E execute 3 '{"last_fail":{"class":"counted","open":true,"findings":"Blocker one"}}')" '{"t:k":$k}')"
+printf '%s' "$(mainagent logic opus "$(P t:k)")" | bash "$D2/compas.sh" pretool >"$T/scratch/out" 2>"$T/scratch/err"; got=$?
+n=$((n+1)); [[ $got == 2 && $(grep -c . "$T/scratch/err") == 1 ]] || fail "tab path quarantine rc=$got: $(cat "$T/scratch/err")"
+n=$((n+1)); grep -qF -- '/PATH/TO/compas.sh reset --session s1 --track t:k' "$T/scratch/err" || fail "tab path: placeholder missing: $(cat "$T/scratch/err")"
+n=$((n+1)); ! grep -qF -- "\$'" "$T/scratch/err" || fail "tab path: \$' form printed: $(cat "$T/scratch/err")"
+hook 'tab path: placeholder reset line denied for a child' 2 pretool "$(cbp '/PATH/TO/compas.sh reset --session s1 --track t:k')" 'subagents may not run compas reset'
+# F: C1 controls and U+2028/U+2029 are stripped from stored findings; U+00A0 is not a control and stays.
+m=$(printf 'Blocker\xc2\x85 one\xc2\x9f two\xe2\x80\xa8 three\xe2\x80\xa9 four\xc2\xa0five\tsix\nVERDICT: FAIL')
+reset_dirs; mkdir -p "$COMPAS_STATE_DIR"
+cstate s1 "$(jq -nc --argjson g "$(E grade 0)" '{"t:g":$g}')"
+hook 'findings: C1 and U+2028/9 stripped' 0 subagent-stop "$(stp action "$m" "$(LT g)")"
+ok_entry 'findings: C1 and U+2028/9 stripped' s1 't:g' '.last_fail.findings == "Blocker one two three four five six" and (.last_fail.findings | test("[\u0080-\u009f  ]") | not)'
+reset_dirs; mkdir -p "$COMPAS_STATE_DIR"
 # Control characters (i41 crosscheck): ESC, other C0 bytes and DEL are not stored; tab becomes a space.
 reset_dirs; mkdir -p "$COMPAS_STATE_DIR"
 cstate s1 "$(jq -nc --argjson g "$(E grade 0)" '{"t:g":$g}')"
