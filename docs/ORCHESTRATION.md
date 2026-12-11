@@ -1,20 +1,24 @@
 # Orchestration tooling
 
-This repo carries the generic parts of a multi-agent coding workflow: Claude Code hooks that route
-subagent calls by model grade and per-track state, a status table for `src/` submodules,
+This repo carries the generic parts of a multi-agent coding workflow: a status table for `src/` submodules,
 and a CalVer changelog generated from git. Everything here is company-neutral. Placeholders such as
 `OWNER/REPO`, `example.com` and `PROJ-123` stand in for real values.
 
 ## Pieces
 
+The Claude Code hook scripts come from HellFireAE/conductor-engine, not from this repo. They are
+pinned per project through the `conductor/hooks` symlink. See `config/.claude/hooks/README.md` for
+where they live and for the history reference.
+
 | Path | What it is |
 |------|------------|
-| `config/.claude/hooks/agent-gate.sh` | Legacy PreToolUse gate for `Agent`/`Task`. Subagent calls are checked against the allowlist and a model ladder set by the session strike count. Main-thread calls are checked against the allowlist only, with no strike check. Phase routing is in `router.sh`, which the example does not wire. |
-| `config/.claude/hooks/agent-gate-compas.sh` | Per-track PreToolUse gate. Same allowlist, but the grade comes from the child's own track entry. `COMPAS_LEGACY=1` selects the legacy behaviour. |
-| `config/.claude/hooks/router.sh` | Session-level state router (phase, strikes, quarantine). Predecessor of `compas.sh`; it differs in the ways listed in [ADR 0011](adr/0011-two-tier-maintainer-student-teacher-routing.md). |
-| `config/.claude/hooks/compas.sh` | Per-track state router (phase, strikes, learning notes). Hook entry points: `session-start`, `pretool`, `subagent-stop`. |
-| `config/.claude/hooks/compas-validate.jq` | Shared jq validator for compas state, read by `compas.sh` and `agent-gate-compas.sh`. |
-| `config/.claude/settings.example.json` | Hook wiring only, with a placeholder path. Not a live settings file. |
+| `conductor/hooks/agent-gate.sh` | Legacy PreToolUse gate for `Agent`/`Task`. Subagent calls are checked against the allowlist and a model ladder set by the session strike count. Main-thread calls are checked against the allowlist only, with no strike check. Phase routing is in `router.sh`, which the example does not wire. |
+| `conductor/hooks/agent-gate-compas.sh` | Per-track PreToolUse gate. Same allowlist, but the grade comes from the child's own track entry. `COMPAS_LEGACY=1` selects the legacy behaviour. |
+| `conductor/hooks/router.sh` | Session-level state router (phase, strikes, quarantine). Predecessor of `compas.sh`; it differs in the ways listed in [ADR 0011](adr/0011-two-tier-maintainer-student-teacher-routing.md). |
+| `conductor/hooks/compas.sh` | Per-track state router (phase, strikes, learning notes). Hook entry points: `session-start`, `pretool`, `subagent-stop`. |
+| `conductor/hooks/compas-validate.jq` | Shared jq validator for compas state, read by `compas.sh` and `agent-gate-compas.sh`. |
+| `config/.claude/hooks/README.md` | Pointer to the hooks in conductor-engine, with the history reference. |
+| `config/.claude/settings.example.json` | Hook wiring only, calling the hooks through `conductor/hooks`. Not a live settings file. |
 | `scripts/changelog.sh` | Generates `CHANGELOG.md` from `git log --first-parent`, one CalVer section per day. See [ADR 0010](adr/0010-calver-changelog-generated-from-git.md). |
 | `scripts/src-status.sh` | Table of the submodules under `src/`, with branch, ahead/behind, dirty state and open issue count. It writes nothing to the repos; the issue count calls `gh issue list` under `timeout(1)`. |
 | `scripts/check-deny.sh` | Fails if a tracked text file contains a `DENY_STRINGS` term. Skips `workspace.conf` and `workspace.conf.example`. Run on demand (`make check-deny`); no hook or workflow runs it. |
@@ -26,7 +30,8 @@ and a CalVer changelog generated from git. Everything here is company-neutral. P
 
 1. Copy the hooks block from `config/.claude/settings.example.json` into `~/.claude/settings.json`
    (merge with any existing `hooks` key; do not replace the whole file).
-2. Replace `/path/to/REPO` with the absolute path of your checkout.
+2. No path needs replacing. The example uses `$CLAUDE_PROJECT_DIR`, so the project root must contain the
+   `conductor/hooks` symlink into the pinned conductor-engine copy.
 3. The example wires only `agent-gate.sh`, on `Agent|Task`. Nothing else is wired. In particular, no
    Bash hook is wired, so the subagent push and remote guard in `router.sh` and `compas.sh` does not run
    from the example. To use the per-track gate instead, point the command at `agent-gate-compas.sh`.
@@ -48,17 +53,12 @@ prints a path under `/dev/shm`). The suites use fake `gh` stubs where they touch
 designed to reach the network.
 
 ```sh
-TMPDIR=/dev/shm bash config/.claude/hooks/router.test.sh
-TMPDIR=/dev/shm bash config/.claude/hooks/compas.test.sh
-TMPDIR=/dev/shm bash config/.claude/hooks/agent-gate.test.sh
-TMPDIR=/dev/shm bash config/.claude/hooks/agent-gate.test.sh --legacy-only config/.claude/hooks/agent-gate.sh
 TMPDIR=/dev/shm bash scripts/changelog.test.sh
 TMPDIR=/dev/shm bash scripts/src-status.test.sh
 TMPDIR=/dev/shm bash scripts/workspace-conf.test.sh
 ```
 
-`agent-gate.test.sh` runs against `agent-gate-compas.sh` by default, and its legacy group runs for either
-gate. `--legacy-only` runs just that group, for example against the live `agent-gate.sh`.
+The hook suites (`router`, `compas`, `agent-gate`) are no longer in this repo. They run from conductor-engine, with the hooks.
 
 ## Make targets
 
