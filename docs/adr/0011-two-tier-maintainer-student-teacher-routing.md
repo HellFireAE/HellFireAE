@@ -3,6 +3,8 @@
 ## Status
 Accepted
 
+Hook implementation moved to HellFireAE/conductor-engine under `hooks/` (#42).
+
 ## Context
 An AI coding agent working through a multi-phase plan tends to do three things a reviewer would not accept: edit code from the coordinating session, declare a phase finished without independent checking, and retry the same failing step at the same capability level without escalating. Plan phases also need a way to be parked for a human when the agent keeps failing on them.
 

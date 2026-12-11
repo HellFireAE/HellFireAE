@@ -6,7 +6,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "bash /path/to/REPO/config/.claude/hooks/agent-gate.sh"
+            "command": "bash \"$CLAUDE_PROJECT_DIR\"/conductor/hooks/agent-gate.sh"
           }
         ]
       }
